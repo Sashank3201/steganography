@@ -29,7 +29,8 @@ _HEADER = struct.Struct(f">4sB{NONCE_SIZE}sI")
 HEADER_SIZE = _HEADER.size
 OVERHEAD = SALT_SIZE + HEADER_SIZE + TAG_SIZE
 
-_DAMAGED = "A message was found, but the image was changed after it was hidden."
+NO_MESSAGE = "No hidden message found. The password is wrong, or the image has no message."
+DAMAGED = "A message was found, but the image was changed after it was hidden."
 
 
 @dataclass(frozen=True)
@@ -60,15 +61,13 @@ def open_header(raw: bytes) -> Header:
     """Parse a header read from an image, which may be random noise."""
     magic, version, nonce, body_size = _HEADER.unpack(raw)
     if magic != MAGIC:
-        raise NoMessageError(
-            "No hidden message found. Either the password is wrong or the image has no message."
-        )
+        raise NoMessageError(NO_MESSAGE)
     if version != VERSION:
         raise UnsupportedVersionError(
             f"The message uses payload format {version}; this version reads format {VERSION}."
         )
     if body_size < TAG_SIZE:
-        raise DamagedMessageError(_DAMAGED)
+        raise DamagedMessageError(DAMAGED)
     return Header(nonce, body_size)
 
 
@@ -78,4 +77,4 @@ def unseal(header: bytes, body: bytes, key: bytes, salt: bytes) -> bytes:
     try:
         return AESGCM(key).decrypt(nonce, body, salt + header)
     except InvalidTag:
-        raise DamagedMessageError(_DAMAGED) from None
+        raise DamagedMessageError(DAMAGED) from None
