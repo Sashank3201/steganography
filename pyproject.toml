@@ -27,6 +27,10 @@ dev = [
     "reedsolo>=1.7", # Only checks our own Reed-Solomon code; the engine does not use it.
     "ruff>=0.14",
 ]
+bench = [ # Sample photos for the benchmarks.
+    "scikit-image>=0.26",
+    "scikit-learn>=1.7",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -46,10 +50,11 @@ select = ["E", "F", "W", "I", "N", "B", "UP", "S", "SIM", "PT", "RUF"]
 
 [tool.mypy]
 strict = true
-packages = ["engine", "cli", "tests"]
+untyped_calls_exclude = ["skimage"]
+packages = ["engine", "cli", "benchmarks", "tests"]
 
 [[tool.mypy.overrides]] # These libraries ship without type information.
-module = ["jpeglib", "reedsolo"]
+module = ["jpeglib", "reedsolo", "skimage.*", "sklearn.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

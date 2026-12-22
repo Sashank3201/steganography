@@ -115,12 +115,14 @@ class QimCarrier:
         """Darken or brighten blocks where the change would go beyond white or black.
 
         Pixels stop at 255, so on a white page the bright half of a pattern would be cut off, and
-        the hidden bit with it. What the original already cut off is left as it was.
+        the hidden bit with it. Making room for half of what sticks out protects the bits as well
+        as making room for all of it, and shows much less. What the original already cut off is
+        left as it was.
         """
         darkest, brightest = self._brightness(rows, columns)
         above = np.maximum(0, brightest - np.maximum(255, brightest_before))
         below = np.maximum(0, np.minimum(0, darkest_before) - darkest)
         # The average is stored as 8 times the brightness, in units of its own step.
-        shift = (below - above) * 8 / self._image.luma_steps[0, 0]
+        shift = (below - above) / 2 * 8 / self._image.luma_steps[0, 0]
         averages = self._luma[rows, columns, 0, 0] + np.sign(shift) * np.ceil(np.abs(shift))
         self._luma[rows, columns, 0, 0] = np.clip(averages, -MAX_COEFFICIENT, MAX_COEFFICIENT)
