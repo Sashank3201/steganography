@@ -5,33 +5,17 @@ destroys the message, and simple statistics can tell that something is there.
 """
 
 import io
-import os
 import warnings
 from typing import Any, Self
 
 import numpy as np
 from numpy.typing import NDArray
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 
-from engine.crypto import KEY_SIZE, SALT_SIZE, SlotPicker, check_password_strength, derive_keys
-from engine.errors import CapacityError, CarrierError, DamagedMessageError, NoMessageError
-from engine.payload import (
-    DAMAGED,
-    HEADER_SIZE,
-    NO_MESSAGE,
-    OVERHEAD,
-    bits_to_bytes,
-    bytes_to_bits,
-    open_header,
-    seal,
-    unseal,
-)
+from engine.carriers.base import TOO_LARGE, check_size
+from engine.errors import CarrierError
 
-MAX_PIXELS = 50_000_000
-
-# The salt has to be found before any key exists, so its slots are public by design. The salt
-# is random and reveals nothing; scattering it avoids a patch of noise in one corner.
-_SALT_SLOTS_KEY = bytes(KEY_SIZE)
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 _BIT_DEPTH_OFFSET = 24  # Signature (8), IHDR length and name (8), width and height (8).
 _KEPT_METADATA = ("icc_profile", "dpi", "exif")
@@ -62,10 +46,8 @@ class PngCarrier:
                     metadata = {k: image.info[k] for k in _KEPT_METADATA if k in image.info}
             except CarrierError:
                 raise
-            except UnidentifiedImageError:
-                raise CarrierError("This file is not a PNG image.") from None
             except Image.DecompressionBombError:
-                raise CarrierError(_too_large()) from None
+                raise CarrierError(TOO_LARGE) from None
             except Exception as error:
                 # Malformed files make Pillow raise almost anything, even AssertionError.
                 raise CarrierError("This PNG is damaged and cannot be read.") from error
@@ -92,14 +74,9 @@ class PngCarrier:
         return slots // self._colours * self._channels + slots % self._colours
 
 
-def _too_large() -> str:
-    return f"This image is too large. The limit is {MAX_PIXELS:,} pixels."
-
-
 def _check_supported(image: Image.Image, data: bytes) -> None:
     """Refuse files that would exhaust memory or silently lose content, before decoding."""
-    if image.width * image.height > MAX_PIXELS:
-        raise CarrierError(_too_large())
+    check_size(image.width, image.height)
     if getattr(image, "is_animated", False):
         raise CarrierError("Animated PNGs are not supported.")
     if data[_BIT_DEPTH_OFFSET] == 16:
@@ -117,58 +94,3 @@ def _with_plain_channels(image: Image.Image) -> Image.Image:
     if image.mode == "P":
         return image.convert("RGB")
     return image
-
-
-def _capacity(carrier: PngCarrier) -> int:
-    return carrier.n_slots // 8 - OVERHEAD
-
-
-def capacity(image: bytes) -> int:
-    """Return the longest message, in bytes, that fits in a PNG."""
-    return max(0, _capacity(PngCarrier.from_bytes(image)))
-
-
-def embed(cover: bytes, message: bytes, password: str) -> bytes:
-    """Hide an encrypted message in a PNG and return the new PNG."""
-    check_password_strength(password)
-    carrier = PngCarrier.from_bytes(cover)
-    limit = _capacity(carrier)
-    if limit < 0:
-        raise CapacityError("This image is too small to hold any message.")
-    if len(message) > limit:
-        raise CapacityError(
-            f"The message is {len(message)} bytes but this image holds at most {limit} bytes."
-        )
-
-    salt = os.urandom(SALT_SIZE)
-    keys = derive_keys(password, salt)
-    header, body = seal(message, keys.encryption, salt)
-
-    picker = SlotPicker(carrier.n_slots)
-    for key, part in (
-        (_SALT_SLOTS_KEY, salt),
-        (keys.header_slots, header),
-        (keys.body_slots, body),
-    ):
-        bits = bytes_to_bits(part)
-        carrier.write(picker.take(key, len(bits)), bits)
-    return carrier.to_bytes()
-
-
-def extract(stego: bytes, password: str) -> bytes:
-    """Recover the message that embed() hid in a PNG."""
-    carrier = PngCarrier.from_bytes(stego)
-    if _capacity(carrier) < 0:
-        raise NoMessageError(NO_MESSAGE)
-    picker = SlotPicker(carrier.n_slots)
-
-    def read(key: bytes, size: int) -> bytes:
-        return bits_to_bytes(carrier.read(picker.take(key, 8 * size)))
-
-    salt = read(_SALT_SLOTS_KEY, SALT_SIZE)
-    keys = derive_keys(password, salt)
-    header = read(keys.header_slots, HEADER_SIZE)
-    body_size = open_header(header).body_size
-    if 8 * body_size > picker.free:
-        raise DamagedMessageError(DAMAGED)
-    return unseal(header, read(keys.body_slots, body_size), keys.encryption, salt)

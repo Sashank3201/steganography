@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 from engine.errors import CarrierError
 
 MAX_PIXELS = 50_000_000
+TOO_LARGE = f"This image is too large. The limit is {MAX_PIXELS:,} pixels."
 
 
 class Carrier(Protocol):
@@ -28,4 +29,4 @@ class Carrier(Protocol):
 def check_size(width: int, height: int) -> None:
     """Refuse images that would exhaust memory. Call this before decoding them."""
     if width * height > MAX_PIXELS:
-        raise CarrierError(f"This image is too large. The limit is {MAX_PIXELS:,} pixels.")
+        raise CarrierError(TOO_LARGE)

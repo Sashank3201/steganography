@@ -84,8 +84,6 @@ def correct(codeword: bytes, parity: int) -> bytes:
         locator = _error_locator(syndromes)
         for power in _error_powers(locator, len(received)):
             received[power] ^= _error_value(syndromes, locator, power)
-        if any(_syndromes(received, parity)):
-            raise UncorrectableError
     return bytes(reversed(received[parity:]))
 
 

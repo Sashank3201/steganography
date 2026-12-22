@@ -8,7 +8,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from PIL import Image
 
-from engine.carriers.png_lsb import PngCarrier, capacity, embed, extract
+from engine.carriers.png_lsb import PNG_SIGNATURE, PngCarrier
 from engine.crypto import SlotPicker
 from engine.errors import (
     CapacityError,
@@ -18,6 +18,8 @@ from engine.errors import (
     WeakPasswordError,
 )
 from engine.payload import OVERHEAD
+from engine.stego import Mode, embed, extract
+from engine.stego import capacity as capacities
 from tests.images import CHANNELS, noise_png, pixels_of, png_bytes, png_chunks, png_from_chunks
 
 PASSWORD = "correct horse battery"
@@ -25,6 +27,10 @@ MESSAGE = "Meet at the usual place \N{EM DASH} 9pm".encode()
 FIXTURE = Path(__file__).parent / "data" / "png_lsb_v1.png"
 
 modes = st.sampled_from(sorted(CHANNELS))
+
+
+def capacity(png: bytes) -> int:
+    return capacities(png)[Mode.SECRET]
 
 
 @settings(max_examples=25, deadline=None)
@@ -129,7 +135,7 @@ def test_header_claiming_more_than_the_image_holds_is_damaged(
     def oversized_seal(message: bytes, key: bytes, salt: bytes) -> tuple[bytes, bytes]:
         return b"STEG\x01" + bytes(12) + b"\xff" * 4, message
 
-    monkeypatch.setattr("engine.carriers.png_lsb.seal", oversized_seal)
+    monkeypatch.setattr("engine.stego.seal", oversized_seal)
     stego = embed(noise_png(), MESSAGE, PASSWORD)
 
     with pytest.raises(DamagedMessageError):
@@ -200,12 +206,6 @@ def test_one_bit_image_round_trips() -> None:
 # Files the engine must refuse.
 
 
-def jpeg() -> bytes:
-    buffer = io.BytesIO()
-    Image.new("RGB", (40, 30)).save(buffer, "JPEG")
-    return buffer.getvalue()
-
-
 def sixteen_bit_colour_png() -> bytes:
     header = struct.pack(">IIBBBBB", 2, 2, 16, 2, 0, 0, 0)
     chunks = png_chunks(noise_png())
@@ -236,9 +236,9 @@ def png_with_empty_profile_after_pixels() -> bytes:
 @pytest.mark.parametrize(
     ("data", "reason"),
     [
-        (b"", "not a PNG"),
-        (b"hello", "not a PNG"),
-        (jpeg(), "not a PNG"),
+        (b"", "not a PNG or JPEG"),
+        (b"hello", "not a PNG or JPEG"),
+        (PNG_SIGNATURE, "damaged"),
         (noise_png()[:200], "damaged"),
         (palette_png_without_palette(), "damaged"),
         (png_with_empty_profile_after_pixels(), "damaged"),
@@ -251,7 +251,7 @@ def png_with_empty_profile_after_pixels() -> bytes:
     ids=[
         "empty",
         "text",
-        "jpeg",
+        "start only",
         "truncated",
         "no palette",
         "empty profile",

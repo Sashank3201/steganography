@@ -5,8 +5,9 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from cli.main import app
-from engine.carriers import png_lsb
+from engine.stego import Mode, capacity
 from tests.images import noise_png
+from tests.jpegs import jpeg_bytes, recompress, scene
 
 PASSWORD = "correct horse battery"
 
@@ -90,11 +91,26 @@ def test_message_that_does_not_fit_leaves_no_file_behind(cover: Path, stego: Pat
     assert not stego.exists()
 
 
-def test_capacity_prints_the_number_of_bytes(cover: Path) -> None:
-    result = run("capacity", cover)
+def test_robust_message_survives_a_recompressed_jpeg(tmp_path: Path) -> None:
+    cover, stego = tmp_path / "cover.jpg", tmp_path / "stego.jpg"
+    cover.write_bytes(jpeg_bytes(scene()))
 
-    assert result.exit_code == 0
-    assert result.stdout == f"{png_lsb.capacity(cover.read_bytes())} bytes\n"
+    embedded = run("embed", cover, stego, "-m", "still here", "--mode", "robust")
+    stego.write_bytes(recompress(stego.read_bytes(), 75))
+
+    assert embedded.exit_code == 0, embedded.output
+    assert run("extract", stego).stdout == "still here"
+
+
+def test_capacity_lists_every_mode_the_image_can_use(cover: Path, tmp_path: Path) -> None:
+    photo = tmp_path / "photo.jpg"
+    photo.write_bytes(jpeg_bytes(scene()))
+    png_size, jpeg_sizes = capacity(cover.read_bytes()), capacity(photo.read_bytes())
+
+    assert run("capacity", cover).stdout == f"secret: {png_size[Mode.SECRET]} bytes\n"
+    assert run("capacity", photo).stdout == (
+        f"secret: {jpeg_sizes[Mode.SECRET]} bytes\nrobust: {jpeg_sizes[Mode.ROBUST]} bytes\n"
+    )
 
 
 @pytest.mark.parametrize("options", [[], ["-m", "a", "-f", "-"]])

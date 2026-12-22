@@ -9,20 +9,21 @@ from typing import Annotated
 
 import typer
 
-from engine.carriers import png_lsb
+from engine import stego
 from engine.errors import StegError
+from engine.stego import Mode
 
 PASSWORD_VARIABLE = "STEG_PASSWORD"  # noqa: S105 - the variable's name, not a password
 
 # Tracebacks must never print local variables: they would include passwords and messages.
 app = typer.Typer(
-    help="Hide encrypted messages in PNG images.",
+    help="Hide encrypted messages in PNG and JPEG images.",
     no_args_is_help=True,
     add_completion=False,
     pretty_exceptions_show_locals=False,
 )
 
-InputImage = Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="PNG image.")]
+InputImage = Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="PNG or JPEG image.")]
 Force = Annotated[bool, typer.Option("--force", help="Replace the output file if it exists.")]
 
 
@@ -52,15 +53,22 @@ def _check_replaceable(path: Path, force: bool) -> None:
 @app.command()
 def embed(
     cover: InputImage,
-    output: Annotated[Path, typer.Argument(dir_okay=False, help="Where to save the new PNG.")],
+    output: Annotated[Path, typer.Argument(dir_okay=False, help="Where to save the new image.")],
     message: Annotated[str | None, typer.Option("--message", "-m", help="Text to hide.")] = None,
     message_file: Annotated[
         typer.FileBinaryRead | None,
         typer.Option("--message-file", "-f", help="File to hide, or - to read a pipe."),
     ] = None,
+    mode: Annotated[
+        Mode,
+        typer.Option(
+            help="secret holds more and is harder to detect; "
+            "robust survives JPEG recompression and needs a JPEG image."
+        ),
+    ] = Mode.SECRET,
     force: Force = False,
 ) -> None:
-    """Hide an encrypted message in a PNG image."""
+    """Hide an encrypted message in an image."""
     if message is not None and message_file is None:
         content = message.encode()
     elif message_file is not None and message is None:
@@ -69,25 +77,25 @@ def embed(
         raise typer.BadParameter("Give either --message or --message-file.")
     with _errors_as_messages():
         _check_replaceable(output, force)
-        stego = png_lsb.embed(cover.read_bytes(), content, _ask_password(confirm=True))
-        output.write_bytes(stego)
+        image = stego.embed(cover.read_bytes(), content, _ask_password(confirm=True), mode)
+        output.write_bytes(image)
     typer.echo(f"Hid {len(content)} bytes in {output}", err=True)
 
 
 @app.command()
 def extract(
-    stego: InputImage,
+    image: InputImage,
     output: Annotated[
         Path | None,
         typer.Option("--output", "-o", dir_okay=False, help="Save here instead of printing."),
     ] = None,
     force: Force = False,
 ) -> None:
-    """Recover a hidden message from a PNG image."""
+    """Recover a hidden message from an image."""
     with _errors_as_messages():
         if output is not None:
             _check_replaceable(output, force)
-        message = png_lsb.extract(stego.read_bytes(), _ask_password(confirm=False))
+        message = stego.extract(image.read_bytes(), _ask_password(confirm=False))
         if output is not None:
             output.write_bytes(message)
         else:
@@ -96,6 +104,9 @@ def extract(
 
 @app.command()
 def capacity(image: InputImage) -> None:
-    """Show how many bytes fit in a PNG image."""
+    """Show how many bytes fit in an image, for each mode."""
     with _errors_as_messages():
-        typer.echo(f"{png_lsb.capacity(image.read_bytes())} bytes")
+        sizes = stego.capacity(image.read_bytes())
+        for mode in Mode:
+            if mode in sizes:
+                typer.echo(f"{mode}: {sizes[mode]} bytes")
