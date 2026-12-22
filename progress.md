@@ -161,7 +161,7 @@ Secret mode survives none of these, as intended.
 - **Image quality (PSNR):** robust 46.0 dB on average and 42.3 at worst, secret 59.4 and 55.1.
 - **Speed:** hiding a message in a 12-megapixel photo takes 0.9 seconds in secret mode and 1.4 in robust
   mode; reading it takes 0.7.
-- **Tests:** 232, covering all lines of code. They also pass with the oldest supported library versions.
+- **Tests:** 233, covering all lines of code. They also pass with the oldest supported library versions.
 - **Reed-Solomon:** agrees with the `reedsolo` library on about 40,000 codewords, including 11,000 that are
   too damaged to repair.
 - **Corrupted files:** about 111,000 broken JPEGs, no crash and nothing left behind on disk.

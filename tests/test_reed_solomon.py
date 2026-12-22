@@ -1,7 +1,7 @@
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from reedsolo import RSCodec
+from reedsolo import ReedSolomonError, RSCodec
 
 from engine.ecc.reed_solomon import MAX_CODEWORD, UncorrectableError, correct, parity_bytes
 
@@ -67,3 +67,13 @@ def test_too_many_errors_never_return_the_wrong_length_or_crash(
 def test_random_bytes_are_uncorrectable() -> None:
     with pytest.raises(UncorrectableError):
         correct(bytes(range(100, 200)), 32)
+
+
+def test_library_agrees_that_this_cannot_be_repaired() -> None:
+    # The search for the wrong bytes ends with a polynomial that has fewer roots than errors.
+    damaged = bytes([0, 0, 1, 2, 4])
+
+    with pytest.raises(ReedSolomonError):
+        RSCodec(4).decode(damaged)
+    with pytest.raises(UncorrectableError):
+        correct(damaged, 4)
