@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,11 @@ def run(
     return CliRunner().invoke(
         app, [str(arg) for arg in args], input=stdin, env={"STEG_PASSWORD": password}
     )
+
+
+def without_colour(text: str) -> str:
+    """Typer colours its usage errors on some systems, including GitHub Actions."""
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
 
 
 def test_embed_then_extract_prints_the_message(cover: Path, stego: Path) -> None:
@@ -96,7 +102,7 @@ def test_embed_needs_exactly_one_message(cover: Path, stego: Path, options: list
     result = run("embed", cover, stego, *options)
 
     assert result.exit_code == 2
-    assert "--message-file" in result.stderr
+    assert "Give either --message or --message-file." in without_colour(result.stderr)
 
 
 @pytest.mark.parametrize("command", ["embed", "extract"])
