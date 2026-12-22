@@ -9,7 +9,7 @@ dependencies = [
     "cryptography>=46",
     "numpy>=2.1",
     "pillow>=12",
-    "typer>=0.20",
+    "typer>=0.29",
 ]
 
 [project.scripts]
