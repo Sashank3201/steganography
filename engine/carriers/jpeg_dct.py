@@ -115,8 +115,8 @@ _ROWS, _COLUMNS = np.array([(2, 0), (1, 1), (0, 2), (1, 2), (2, 1), (3, 0)]).T
 _SPACING = np.array([14, 12, 10, 14, 13, 14])
 
 # Row u holds the samples of the u-th cosine wave, so W.T @ block @ W turns frequencies into pixels.
-_WAVES = np.cos((2 * np.arange(8) + 1) * np.arange(8)[:, None] * np.pi / 16) / 2
-_WAVES[0] /= np.sqrt(2)
+WAVES = np.cos((2 * np.arange(8) + 1) * np.arange(8)[:, None] * np.pi / 16) / 2
+WAVES[0] /= np.sqrt(2)
 
 
 class QimCarrier(Carrier):
@@ -165,7 +165,7 @@ class QimCarrier(Carrier):
     ) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
         """Return the lowest and highest pixel value of each block, before clipping."""
         frequencies = (self._luma[rows, columns] * self._image.luma_steps).astype(np.float32)
-        waves = _WAVES.astype(np.float32)
+        waves = WAVES.astype(np.float32)
         pixels = waves.T @ frequencies @ waves + 128
         return pixels.min(axis=(1, 2)), pixels.max(axis=(1, 2))
 
