@@ -7,8 +7,8 @@ measured. Updated at the end of every phase.
 | --- | --- | --- | --- |
 | 1. Foundations | Hide an encrypted message in a PNG | Done, 22 Dec 2026 | Passed |
 | 2. JPEG and robustness | Make a message survive JPEG recompression | Done, 22 Dec 2026 | Passed |
-| 3. Detector and benchmarks | Find hidden messages, measure how visible they are | Next | |
-| 4. Backend and leak tracing | An API that finds out who leaked an image | | |
+| 3. Detector and benchmarks | Find hidden messages, measure how visible they are | Done, 24 Dec 2026 | Passed |
+| 4. Backend and leak tracing | An API that finds out who leaked an image | Next | |
 | 5. Hardening and launch | Fuzzing, monitoring, web page, live demo | | |
 
 ---
@@ -185,3 +185,150 @@ Secret mode survives none of these, as intended.
   of memory or more, which the workers' limits have to allow for.
 - **Phase 5:** `jpeglib` has no ready-made build for Linux on ARM, so a server with an ARM processor would
   have to compile it.
+
+---
+
+## Phase 3: Detector and benchmarks
+
+**Exit check:** the benchmarks rerun from one command and produce the charts for the README. **Passed:**
+`uv run --group bench python -m benchmarks`
+
+### What was built
+
+| Part | What it does |
+| --- | --- |
+| `engine/detect/statistics.py` | Three attacks on PNG files that need no training: chi-square, RS analysis, weighted stego |
+| `engine/detect/features.py` | Turns a JPEG into about 3,000 numbers that show traces of hidden data |
+| `engine/detect/models.py`, `analysis.py` | The trained detectors, and `analyze()`, which combines all checks into one answer |
+| `engine/ecc/trellis.py` | A syndrome-trellis code, which lets the sender choose which places to change |
+| `engine/carriers/jpeg_dct.py` | The adaptive method, which knows how noticeable each change would be |
+| `benchmarks/` | Detection, image quality, capacity and robustness on real photos, the charts, and the training |
+| `cli/main.py` | The new command `steg analyze` |
+| `THREAT_MODEL.md` | What is protected against whom, how that was checked, and what does not hold |
+
+Secret mode in JPEG files now uses the adaptive method. The simple JSteg method from phase 2 is still there
+as `--mode plain`, for comparison and so that older images stay readable.
+
+### The ideas, in simple words
+
+**How can you find something invisible?** Hiding data does not change what a picture looks like, but it
+changes its statistics. Overwriting a last bit turns 6 into 7 or 7 into 6, but never 7 into 8. In a clean
+photo there is no such preference. Over a hundred thousand pixels, even a slight one shows.
+
+**What is AUC?** Show the detector a clean and an altered photo and ask which one is altered. The AUC is how
+often it is right. 0.5 is a coin toss, 1.0 is always right.
+
+**Why does the adaptive method work?** A changed value disappears in leaves or gravel but stands out in a
+clear sky. So every change gets a price: low in busy areas, high in calm ones. In a test photo that is half
+sky, the sky is not touched at all.
+
+**But how does the receiver know where to look?** It does not have to. Each message bit is the combination
+of many places, in a pattern both sides know. A huge number of different changes give the same message, so
+the sender can take the cheapest one. Finding it works like a navigation system: it is the shortest path
+through a network with 256 lanes.
+
+**Why is 99% accuracy not enough?** If one photo in 10,000 carries a message, a detector that is wrong about
+1% of clean photos raises 100 false alarms for every photo it finds. That is why `steg analyze` says how
+many clean photos look as suspicious, and never "this image hides something".
+
+### Decisions, and why
+
+- **The headline chart shows the strongest attacker, not our own command.** Its detectors are trained for
+  exactly one method and one message size. Anything weaker would make the hiding methods look better than
+  they are.
+- **The shipped detector is more careful than that.** It has to work on any photo, so it was trained on
+  photos with three different histories: halved, saved as JPEG twice, and at their original size. That
+  costs some accuracy and avoids most false alarms.
+- **Two kinds of JPEG detectors.** Gradient boosting on value statistics is best against JSteg. A linear
+  model on 2,800 filter responses is best against the adaptive method. Neither can replace the other.
+- **Training and testing never share a photo.** The first 500 photos are only for testing, the next 800
+  only for training. A photo's clean and altered versions always stay together. A test makes sure of it.
+- **Models are stored as plain numbers.** The usual pickle files can contain code that runs when they are
+  loaded, and break with other library versions. Applying the models takes a few lines of NumPy.
+- **Secret mode refuses long messages.** The limit is 0.15 bits per nonzero coefficient, about 930 bytes in
+  a photo of 512x320 pixels. There, the strongest detector is right 58% of the time. At twice that size it
+  is 75%.
+
+### What changed from the plan
+
+- **A different photo set.** BOSSbase and ALASKA2 could not be downloaded here. Open Images (CC BY 2.0) has
+  thousands of high-quality photos. Halving their size removes the traces of their original compression.
+  The robustness benchmark from phase 2 now uses 100 of them instead of 13 sample pictures.
+- **A third statistical attack.** The plan named chi-square and RS analysis. Weighted stego analysis takes
+  only a few more lines and is clearly better than both, so the PNG method gets a fair opponent.
+- **The adaptive method was missing from the plan's checklists,** although the headline chart needs it.
+
+### Problems found, and how they were solved
+
+| Problem | How it was found | Solution |
+| --- | --- | --- |
+| The first detector hardly saw the adaptive method, which looked like a great result | Attacking it again with a stronger, published set of features | It was found with 0.79 instead of 0.66, so the stronger features are part of the detector now |
+| Boosted trees did worse than a simple linear model | Comparing both on the same data | Trees are bad at noticing differences between two numbers. Given the differences directly, they won: 0.58 became 0.73 for the smallest messages |
+| Two out of three innocent photos were accused if they had been saved as JPEG twice | Testing on such photos on purpose | Train on both kinds: 5 to 6% false alarms at a threshold of 5% |
+| Untouched photos from the web still gave 11% false alarms, and 24% around quality 75 | Testing on the files exactly as they came from the web, not only on prepared ones | Train on photos at their original size, too, and add a detector for very high qualities: 3% overall, and 9% around quality 75 |
+| Photos saved twice at qualities like 83 or 93 still gave 11% false alarms | A benchmark table that did not match the promise of 5% | Each detector only knew one quality. Now it learns the whole range it is responsible for: 12.5% became 2.2% in a trial |
+| Some message bits were forced into empty sky, at hundreds of millions of times the normal cost | Comparing the trellis code with the theoretical minimum | Visit the places in jumps across the whole picture |
+| Weighted stego analysis was far off for a drawn test picture | A test with a synthetic picture | It trusted its guess next to thin lines. Looking at all eight neighbours fixed this and also helped on real photos: 0.73 became 0.77 |
+| The same method gave nonsense for a page of text: minus 10,600% | Trying a document | It now knows its margin of error, and says "cannot tell" if that is too large |
+| A clean PNG photo got 98% suspicion, although every single check found it clean | Trying the finished command by hand | The chi-square test compared one tiny chance with other tiny chances. A clear no now counts as zero |
+| 99.96% was shown as "100.0%" | The same | Percentages are rounded down, so that the output never claims certainty |
+| A blank white JPEG would have counted as a robust message, because nothing but zeros is a valid codeword | Thinking through the edge cases, then a test | A salt of only zeros does not count |
+| A test from phase 1 failed in 8% of all runs, and nobody had noticed | One failure that did not come back, then repeating every random test hundreds of times | A changed pixel can hit the format's version number. The error message now names both possible reasons, and the test allows for it |
+| Filling a 12-megapixel photo took 22 seconds | Timing it | Reuse memory in the innermost loop: 11 seconds |
+
+### Measured
+
+How often the best detector picks the altered photo out of a clean and an altered one. 500 photos of 512x320
+pixels, with detectors trained for exactly one method and message size:
+
+| Message | PNG | JPEG, secret mode | JPEG, plain mode |
+| --- | --- | --- | --- |
+| 16 bytes | | | 72% |
+| 128 bytes | 60% | 51% | 94% |
+| 512 bytes | 75% | 52% | 100% |
+| 1,024 bytes | 86% | 59% | 100% |
+| 2,048 bytes | 94% | 75% | 100% |
+| 4,096 bytes | 99% | 96% | |
+
+The three attacks on PNG files compared. The first column is the share of last bits that carry data:
+
+| Last bits used | Chi-square | RS analysis | Weighted stego |
+| --- | --- | --- | --- |
+| 0.9% | 50% | 59% | 75% |
+| 3.4% | 51% | 75% | 94% |
+| 13% | 56% | 95% | 100% |
+
+How often `steg analyze` gives innocent photos a suspicion of 95% or more. It should be 5%:
+
+| Innocent photo | Suspicion of 95% or more |
+| --- | --- |
+| PNG | 5.2% |
+| PNG that was a JPEG before | 5.0% |
+| JPEG saved once | 5.2% |
+| JPEG saved twice | 4.0% |
+| JPEG exactly as it was on the web | 2.8% |
+
+- **Image quality:** secret mode reaches about 55 dB (SSIM 0.9995) at its limit, robust mode 43.6 dB on
+  average and 41.8 at worst.
+- **Capacity in a typical photo of 512x320 pixels:** PNG 61,387 bytes, plain mode 5,646, secret mode 927.
+- **Robust mode on 100 photos:** every message came back after quality 95 to 50, 99% after quality 40, none
+  after quality 30. With 10% more or less brightness or contrast, 88 to 93% came back.
+- **The trellis code** pays about 20% more than the theoretical minimum. On small examples, a brute-force
+  search never found a cheaper solution.
+- **Tests:** 406, covering all lines of code.
+- **Corrupted files:** about 1,500 random and damaged pictures through every mode and all detectors. This
+  found one crash, for pictures of 16x16 pixels, which is fixed.
+- **Format:** a separate decoder, written only from the format description, reads the new secret mode.
+
+### Known limits
+
+- Better detectors exist. Deep neural networks trained on many thousands of photos see more than these.
+- All numbers are for photos of 512x320 pixels. At the same rate, larger photos are easier to judge.
+- The detector was trained on photos. Drawings, screenshots and scanned pages can look suspicious.
+- The method for PNG files is still the simple one from phase 1. It is there as the learning baseline.
+
+### Notes for the next phases
+
+- **Phase 4:** the `analyze` endpoint can call `engine.detect.analysis.analyze` directly. A 12-megapixel
+  photo takes about 15 seconds, so it belongs in a background job.
+- **Phase 4:** the trace success rate should be measured on the same photo set, with `benchmarks/attacks.py`.
