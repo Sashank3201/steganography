@@ -8,8 +8,8 @@ measured. Updated at the end of every phase.
 | 1. Foundations | Hide an encrypted message in a PNG | Done, 22 Dec 2026 | Passed |
 | 2. JPEG and robustness | Make a message survive JPEG recompression | Done, 22 Dec 2026 | Passed |
 | 3. Detector and benchmarks | Find hidden messages, measure how visible they are | Done, 24 Dec 2026 | Passed |
-| 4. Backend and leak tracing | An API that finds out who leaked an image | Next | |
-| 5. Hardening and launch | Fuzzing, monitoring, web page, live demo | | |
+| 4. Backend and leak tracing | An API that finds out who leaked an image | Done, 24 Dec 2026 | Passed |
+| 5. Hardening and launch | Fuzzing, monitoring, web page, live demo | Next | |
 
 ---
 
@@ -332,3 +332,117 @@ How often `steg analyze` gives innocent photos a suspicion of 95% or more. It sh
 - **Phase 4:** the `analyze` endpoint can call `engine.detect.analysis.analyze` directly. A 12-megapixel
   photo takes about 15 seconds, so it belongs in a background job.
 - **Phase 4:** the trace success rate should be measured on the same photo set, with `benchmarks/attacks.py`.
+
+---
+
+## Phase 4: Backend service and leak tracing
+
+**Exit check:** through the API alone, you can create a campaign, recompress and crop one copy, and trace it to
+the right recipient. **Passed.** `examples/trace_a_leak.py` does exactly that, and GitHub runs it against the
+complete system after every push.
+
+### What was built
+
+| Part | What it does |
+| --- | --- |
+| `engine/watermark/marks.py` | Makes a copy for every recipient, each with an invisible pattern of its own |
+| `engine/watermark/alignment.py`, `features.py` | Lay a cropped, resized or tilted leak over the original |
+| `engine/watermark/tracing.py` | Scores every recipient and works out the risk of blaming somebody by accident |
+| `service/api/` | Accounts, API keys, files, jobs, campaigns and the audit log |
+| `service/worker/` | Runs the engine in the background, and cleans up every minute |
+| `service/db/` | Nine tables and their first migration |
+| `deploy/`, `compose.yaml` | Start everything with one command: API, workers, PostgreSQL, Redis and file storage |
+| `benchmarks/tracing.py` | Measures which kinds of editing a mark survives |
+
+### Decisions, and why
+
+- **The database decides, the queue only wakes up workers.** A job is saved before it is queued, and a worker
+  has to win it in the database before starting. Lost or repeated messages therefore do no harm.
+- **Passwords and messages are never stored.** They wait for a worker in Redis, encrypted and only in memory.
+  Reading them deletes them.
+- **A separate key for every campaign,** encrypted with a master key that is not in the database. A stolen
+  database is useless for removing marks.
+- **Workers are locked in.** They open images from strangers, so they have no internet, no root rights and no
+  writable disk.
+- **A file is on record before it is stored,** with a date for its deletion. Whatever fails in between, no
+  confidential image is left behind.
+- **The answer for other people's things is "not found".** Even "forbidden" would reveal that something exists.
+- **The tests use a real database, queue and storage.** Imitations would not have shown how PostgreSQL makes two
+  identical requests wait for each other.
+
+### What changed from the plan
+
+1. **SeaweedFS instead of MinIO.** The free version of MinIO was archived in April 2026 and gets no more security
+   fixes. Its image is no longer on Docker Hub, so the planned setup would not even have started. Both speak the
+   S3 protocol, so the code does not notice the difference.
+2. **Marks are added, not quantized (QIM).** The plan wanted QIM, like in robust mode. But the service has the
+   original and can subtract it. Compared on the same photos at the same quality, more of an added pattern
+   survives: 73 instead of 41 after saving at quality 30.
+3. **No "61 of 64 bits recovered".** Two random 64-bit marks agree in about half of their bits, so innocent
+   recipients would look half guilty. Every recipient now has a sequence of thousands of signs instead.
+4. **People who blend their copies are found, too.** The plan had this as a possible extra. It came for free with
+   the long sequences.
+5. **A ninth table** remembers answered requests, so that a repeated request does not start a second job.
+6. **No webhooks.** Clients ask for the state of a job. Calling addresses that users choose would need a defence of
+   its own, because they could point into the internal network.
+
+### Problems found, and how they were solved
+
+| Problem | How it was found | Solution |
+| --- | --- | --- |
+| One colour PNG of 50 megapixels needed more than 15 GB to analyze. A tiny file could have brought down the service | Running the largest allowed images through every job | The detector looks at four windows of large images: 0.6 GB and two seconds |
+| Leaks of text pages could not be lined up at all | Trying documents, not only photos | The clearest features were all single letters. Now there are some of every size |
+| Marks were visible beside a glass on a white table | Looking at enlarged copies | A limit on the strength. Before, empty pictures got the whole mark in their few busy places |
+| Marks showed in the sky around a plane's tail | The same | The calmest quarter of a block decides how much it can take |
+| A test never finished, but only together with others | The whole suite suddenly timed out | OpenCV's threads do not survive copying a process. They are now switched off before that. It could have hit the workers, too |
+| The file storage opened ports without any password | Listing its open ports | Only the protected port is reachable from outside its container |
+| One attacker could lock somebody out by using up their login attempts | Reading my own code | More attempts per account than per address, and a test |
+| Loading a campaign asked the database once for every recipient | Counting the queries | One query for all of them, and a test |
+| That test passed even without the fix | Running it against the old code | All test recipients had shared one file |
+| Marked copies can be larger than their original, so a leaked one could have been too large to upload | Tracing the largest PNG | Leaks may be twice as large as other uploads |
+| The benchmark used 12 GB of memory | The system stopped it | It kept 20 full copies of a large photo. Now it keeps a running total |
+
+### Measured
+
+How often a leak was traced to the right one of 20 recipients. Whenever that failed, nobody was named at all.
+
+| What happened to the copy | 100 photos | 12 pages of text |
+| --- | --- | --- |
+| Saved at JPEG quality 95 to 30 | 100% | 100% |
+| Noise, brightness or contrast changed by up to 20% | 100% | 100% |
+| Cropped by 10%, 30% or 50% | 100% | 100% |
+| Shrunk to 75% or 50% | 100% | 100% |
+| Shrunk to 25% | 99% | 58% |
+| Screenshot, simulated photo of a screen, rotated by 3 degrees | 100% | 100% |
+| Denoised | 99% | 100% |
+| Bent by up to 2 pixels | 100% | 92% |
+| Cropped by 30%, shrunk to 50%, quality 50 | 98% | 100% |
+
+- **Blended copies of 2, 5, 10 and 20 people:** everybody was named, for all 100 photos.
+- **Wrong names in 3,920 traces:** none. The highest score of a million innocent recipients was 4.6. Naming one of
+  20 takes 5.8.
+- **Image quality of the copies:** 45.9 dB on average and 45.6 at worst, SSIM 0.994. Files grow by 4%.
+- **Speed:** a copy of a 12-megapixel photo takes 0.7 seconds, and tracing a leak among 100 recipients takes 4.
+  The whole demo, from creating an account to the name of the leaker, takes about 4 seconds.
+- **Largest images (50 megapixels):** every job finishes in less than 15 seconds, plus up to 9 for each marked
+  copy, and needs at most 1.7 GB of memory.
+- **Hostile leaks:** about 15,500 random, distorted and damaged pictures. No crash, and nobody was blamed.
+- **Failures:** killed workers, a stopped queue and a complete restart, all while jobs were running. Every job
+  ended with a result or a clear error.
+- **Tests:** 612, covering 99% of all lines.
+
+### Known limits
+
+- Photos of a screen were only simulated. Real ones also show the pixel grid of the monitor.
+- A trace names a copy, not a person. Copies can be stolen.
+- Pages with much empty space can carry marks only in the text, so small parts of them are hard to trace.
+- Stored images are not encrypted beyond what the file storage does.
+- Email addresses are not verified, and there is no way to delete an account yet.
+
+### Notes for the next phases
+
+- **Phase 5:** the API listens only on its own machine. Caddy has to add HTTPS, and the API has to learn the real
+  address of clients from it. Otherwise, all of them share one limit for logins.
+- **Phase 5:** job IDs already appear in the logs of the API and the workers, which helps with JSON logs.
+- **Phase 5:** many large uploads at the same time are kept in memory. The load test should try that.
+- **Phase 5:** the workers' memory limit is for two at a time. More workers need more.

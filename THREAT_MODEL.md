@@ -25,6 +25,9 @@ PNG files only have a secret mode, and it is weaker than the one for JPEG files.
 | Someone in the middle | The chance to change the image before it arrives | To destroy, change or replace the message |
 | Sender of a hostile file | The chance to have someone open a specially crafted image | To crash the program, use up its memory, or run their own code |
 | Someone who gets the device later | Files and traces left on disk | To learn what was hidden or read |
+| Leaker | One marked copy of a confidential picture, or several | To publish it without being found out |
+| Another user of the service | An account of their own | To read or change what belongs to others |
+| Thief of the server's data | The database, its backups, or the logs | To read passwords and messages, or to remove marks |
 
 ## Threats and defences
 
@@ -106,16 +109,46 @@ JPEG photos from the web that were saved around quality 75 are the weak spot, wi
 It was trained on photos. Drawings, screenshots and scanned pages can look suspicious without hiding
 anything.
 
-## Planned for the web service
+## Leak tracing
 
-These belong to phase 4, when the program becomes a service with accounts and stored files. None of this
-exists yet.
+Here the roles are reversed: the mark protects the sender of a picture, and the recipient may be the attacker.
+They know how marks work, but not the campaign's key.
 
-| Threat | Planned defence |
-| --- | --- |
-| Reading someone else's files | An ownership check on every request, random IDs, tests for access control |
-| Overloading the service | Rate limits per API key, job quotas, limits on upload size |
-| Hostile uploads | The checks above, in separate worker processes with a memory limit |
-| Stealing the database | API keys stored as hashes, campaign keys encrypted with a master key kept elsewhere |
-| Removing the mark from a leaked image | Robust marks, and lining the leak up with the original before reading them |
-| Combining two marked copies to blur the mark | Not solved in the first version |
+| Threat | Defence | How it was checked |
+| --- | --- | --- |
+| Removing the mark by editing the picture | The mark sits in low frequencies all over the picture, and the leak is lined up with the original before reading it | 29 kinds of editing on 100 photos and 12 pages of text, see [the README](README.md#who-leaked-it) |
+| Blending several copies to blur the marks | Every mark is a long random sequence, so a blend still contains all of them | Copies of 2, 5, 10 and 20 people, all of them named for all 100 photos |
+| Blaming somebody who is innocent | Nobody is named unless the risk is below one in a million, by a proven upper limit | 3,920 traces without a wrong name. The highest of a million innocent scores was 4.6, and 5.8 would be needed |
+| Creating a mark that points to somebody else | Marks come from a cipher. Without the key, nobody can tell what another person's mark looks like | Follows from the cipher |
+
+**What does not hold:**
+
+- **A trace names a copy, not a person.** The copy may have been stolen from its recipient. The owner of the
+  campaign has all copies, and so does whoever runs the service. It is a reason to ask questions, not proof.
+- **Marks can be destroyed** by shrinking a picture far enough, bending it a lot, or drawing it again.
+- **The original carries no mark.** Whoever gets hold of it can publish that instead, and nobody can be named.
+- **Recipients should know.** Tell them that their copies are marked. That is fair, and it prevents leaks better
+  than finding them.
+
+## The web service
+
+| Threat | Defence | How it was checked |
+| --- | --- | --- |
+| Reading or using what belongs to others | Every ID is looked up together with the account. IDs are random, and other people's look like unknown ones | A second account tries every endpoint that takes an ID, and compares the answers |
+| Guessing a login | Argon2id, at least 12 characters, 10 attempts per minute from one address and 30 on one account. Unknown addresses get the same answer after the same time | Tests, and timing both: 163 and 165 ms |
+| Using a stolen API key | Keys can be revoked and cannot create further keys. The audit log shows what happened | Tests |
+| Stealing the database | It holds only hashes of passwords and API keys. Campaign keys are encrypted with a master key kept elsewhere. Passwords and messages are never in it | A test searches the entire database for each of them |
+| Reading passwords in Redis or in logs | They are encrypted, exist only in memory, and are deleted when a worker reads them. Errors never repeat what was sent | Tests, and a search through the logs of a complete run |
+| Hostile images | Type and size are checked first. Everything else happens in workers without internet, root rights or a writable disk, and with limited memory and time | Tried from inside a running worker. The largest images need 1.7 of the 4 GB, whatever the job |
+| A small file that unfolds into a huge image | Limits on pixels before anything is decoded | A PNG of 50 megapixels first needed more than 15 GB to analyze. Now it needs 0.6 GB |
+| Overloading the service | Limits on requests, unfinished jobs, file sizes and storage, for each account | Tests |
+| Losing or repeating work when something fails | Jobs are saved before they are queued, and only one worker can start each | Killed workers, stopped Redis and restarted everything while jobs were running |
+
+**What does not hold:**
+
+- **You have to trust whoever runs the server.** Passwords and images pass through it. For messages that nobody
+  else may see, use the command line on your own computer.
+- **Stored images are not encrypted** beyond what the file storage does by itself.
+- **A login token cannot be revoked.** It expires after 30 minutes.
+- **Email addresses are not verified,** so anybody can register with any address.
+- **There is no HTTPS yet.** Until phase 5 adds it, the API only listens on the machine it runs on.

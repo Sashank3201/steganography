@@ -2650,7 +2650,7 @@ requires-dist = [
     { name = "celery", extras = ["redis"], marker = "extra == 'service'", specifier = ">=5.6" },
     { name = "cryptography", specifier = ">=46" },
     { name = "email-validator", marker = "extra == 'service'", specifier = ">=2.3" },
-    { name = "fastapi", marker = "extra == 'service'", specifier = ">=0.130" },
+    { name = "fastapi", marker = "extra == 'service'", specifier = ">=0.168" },
     { name = "jpeglib", specifier = "~=1.0.2" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "opencv-python-headless", specifier = ">=4.12" },

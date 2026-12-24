@@ -96,6 +96,7 @@ def test_one_command_measures_everything_and_draws_the_charts(
     assert results["robustness"]["attacks"]["JPEG quality 75"]["robust"] == 1
     charts = sorted(path.name for path in (tmp_path / "quick look").glob("*.svg"))
     assert charts == ["detection.svg", "quality.svg", "robustness.svg"]
+    assert (tmp_path / "quick look" / "marks.png").exists()
     assert results["tracing"]["wrongly named"] == 0
     assert results["tracing"]["innocent"]["highest"] < 5
     printed = capsys.readouterr().out

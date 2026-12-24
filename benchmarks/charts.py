@@ -13,6 +13,12 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter
 
+from benchmarks.attacks import crop, one_after_the_other, recompress, resize
+from benchmarks.common import as_jpeg
+from benchmarks.pages import page
+from engine.watermark.marks import Original
+from tests.jpegs import pixels_of
+
 INK, QUIET_INK, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 
 # A method has the same colour in every chart. The set was checked for colour-blind readers.
@@ -50,6 +56,9 @@ STYLE: Any = {
 
 def draw(results: dict[str, Any], folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
+    with mpl.rc_context(STYLE):
+        # Pixels, so not a vector graphic. Without the metadata, the same picture is the same file.
+        marks_picture().savefig(folder / "marks.png", dpi=200, metadata={"Software": None})
     charts = {
         "detection": detection_chart,
         "quality": quality_chart,
@@ -60,6 +69,38 @@ def draw(results: dict[str, Any], folder: Path) -> None:
             figure = chart(results)
             figure.savefig(folder / f"{name}.svg", metadata={"Date": None})
             plt.close(figure)
+
+
+def marks_picture() -> Figure:
+    """Show a part of a page next to its marked copy, the mark itself, and a leak."""
+    original = as_jpeg(page(3), 90)
+    copy = Original(original).copy(bytes(range(32)), 1)
+    leak = one_after_the_other(crop(10), resize(60), recompress(50))(copy)
+    left, top, width, height = 60, 50, 420, 262
+    before, after = (
+        pixels_of(image)[top : top + height, left : left + width] for image in (original, copy)
+    )
+    scale = 1 / 0.6
+    small = pixels_of(leak)
+    panels = {
+        "The original": before,
+        "A marked copy": after,
+        "The mark, 16 times stronger": np.clip(128 + 16 * (after - before), 0, 255),
+        "The leak: cropped, shrunk, recompressed": small[
+            : round(height / scale), : round(width / scale)
+        ],
+    }
+    figure, axes = plt.subplots(2, 2, figsize=(8.4, 5.9))
+    for ax, (title, pixels) in zip(axes.flat, panels.items(), strict=True):
+        ax.imshow(pixels.astype(np.uint8), interpolation="nearest", aspect="auto")
+        ax.set_title(title, loc="left", fontsize=11, pad=6)
+        ax.set(xticks=[], yticks=[])
+        for side in ax.spines.values():
+            side.set(visible=True, color=AXIS)
+    figure.subplots_adjust(
+        left=0.005, right=0.995, top=0.95, bottom=0.005, wspace=0.03, hspace=0.14
+    )
+    return figure
 
 
 def detection_chart(results: dict[str, Any]) -> Figure:
