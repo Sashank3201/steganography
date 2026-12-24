@@ -1,7 +1,7 @@
 """Run all benchmarks, save the numbers, draw the charts and print the tables for the README.
 
 Run with: uv run --group bench python -m benchmarks
-Everything together takes about 15 minutes. Use --photos 50 for a quick look, which does not touch
+Everything together takes about 25 minutes. Use --photos 50 for a quick look, which does not touch
 the official results, and --charts-only to draw the saved numbers again.
 """
 
@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from benchmarks import detection, robustness
+from benchmarks import detection, robustness, tracing
 from benchmarks.charts import draw
 
 RESULTS = Path(__file__).parent / "results.json"
@@ -54,6 +54,23 @@ def tables(results: dict[str, Any]) -> str:
         wrong = "-" if attack["wrong bits"] is None else f"{attack['wrong bits']:.1%}"
         shares = " | ".join(f"{attack[key]:.0%}" for key in ("robust", "document", "secret"))
         lines.append(f"| {name} | {shares} | {wrong} |")
+
+    traced, innocent = results["tracing"], results["tracing"]["innocent"]
+    lines += [
+        "",
+        f"Marked copies: PSNR {traced['psnr']['average']:.1f} dB on average, "
+        f"{traced['psnr']['worst']:.1f} dB at worst; SSIM {traced['ssim']:.4f}; "
+        f"files grow by {traced['file growth']:.0%}",
+        f"Wrongly named in {traced['traces']:,} traces: {traced['wrongly named']}",
+        f"Highest score of {innocent['recipients']:,} innocent recipients: "
+        f"{innocent['highest']:.1f} standard deviations",
+        "",
+        f"| Leak | Traced ({traced['photos']} photos) | Traced ({traced['pages']} pages of text) |",
+        "| --- | --- | --- |",
+    ]
+    lines += [f"| {k} | {v['photos']:.0%} | {v['pages']:.0%} |" for k, v in traced["leaks"].items()]
+    lines += ["", "| Copies blended into one | Recipients named |", "| --- | --- |"]
+    lines += [f"| {count} | {v['named']:.0%} |" for count, v in traced["blends"].items()]
     return "\n".join(lines)
 
 
@@ -69,6 +86,7 @@ def main() -> None:
         results = {
             "detection": detection.run(few or detection.PHOTOS),
             "robustness": robustness.run(min(few or robustness.PHOTOS, robustness.PHOTOS)),
+            "tracing": tracing.run(min(few or tracing.PHOTOS, tracing.PHOTOS)),
         }
         results_file = QUICK_LOOK / "results.json" if few else RESULTS
         results_file.parent.mkdir(parents=True, exist_ok=True)

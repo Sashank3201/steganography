@@ -5,7 +5,6 @@ import pytest
 from PIL import Image
 
 from benchmarks.attacks import (
-    ATTACKS,
     Attack,
     brightness,
     contrast,
@@ -14,6 +13,7 @@ from benchmarks.attacks import (
     recompress,
     resize,
 )
+from benchmarks.tracing import LEAKS
 from engine.stego import Mode, embed, extract
 from tests.jpegs import jpeg_bytes, scene
 
@@ -30,7 +30,7 @@ def average(image: Image.Image) -> float:
     return float(np.asarray(image).mean())
 
 
-@pytest.mark.parametrize("attack", ATTACKS, ids=str)
+@pytest.mark.parametrize("attack", LEAKS, ids=str)
 def test_every_attack_returns_a_changed_jpeg(attack: Attack) -> None:
     original = jpeg_bytes(scene())
 
