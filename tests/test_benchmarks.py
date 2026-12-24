@@ -9,8 +9,8 @@ import pytest
 from numpy.typing import NDArray
 
 import benchmarks.__main__ as everything
-from benchmarks import detection, robustness
-from benchmarks.attacks import ATTACKS
+from benchmarks import detection, robustness, tracing
+from benchmarks.attacks import ATTACKS, crop, recompress
 from benchmarks.train_detectors import QUALITY_RANGES
 from benchmarks.training import fair_scores, train_linear, train_trees
 from engine.carriers.jpeg_file import JpegImage
@@ -78,6 +78,10 @@ def test_one_command_measures_everything_and_draws_the_charts(
     fewer = tuple(dataclasses.replace(m, sizes=m.sizes[3:5]) for m in detection.METHODS)
     monkeypatch.setattr(detection, "METHODS", fewer)
     monkeypatch.setattr(robustness, "ATTACKS", ATTACKS[:4])
+    monkeypatch.setattr(tracing, "photos", lambda *_: synthetic_photos(0, 2))
+    monkeypatch.setattr(tracing, "LEAKS", [recompress(75), crop(30)])
+    monkeypatch.setattr(tracing, "BLENDS", (2,))
+    monkeypatch.setattr(tracing, "CROWD", 50)
     monkeypatch.setattr(everything, "QUICK_LOOK", tmp_path / "quick look")
     monkeypatch.setattr(sys, "argv", ["benchmarks", "--photos", "8"])
 
@@ -92,4 +96,8 @@ def test_one_command_measures_everything_and_draws_the_charts(
     assert results["robustness"]["attacks"]["JPEG quality 75"]["robust"] == 1
     charts = sorted(path.name for path in (tmp_path / "quick look").glob("*.svg"))
     assert charts == ["detection.svg", "quality.svg", "robustness.svg"]
-    assert "| JPEG quality 75 | 100% | 100% | 0% |" in capsys.readouterr().out
+    assert results["tracing"]["wrongly named"] == 0
+    assert results["tracing"]["innocent"]["highest"] < 5
+    printed = capsys.readouterr().out
+    assert "| JPEG quality 75 | 100% | 100% | 0% |" in printed
+    assert "| Crop by 30% | 100% | 100% |" in printed

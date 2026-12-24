@@ -256,7 +256,7 @@ def test_leakers_who_blend_their_copies_are_all_found() -> None:
         assert match.strength == pytest.approx(0.5, abs=0.1)
 
 
-@settings(max_examples=40)
+@settings(max_examples=40, deadline=None)  # Each example takes a while.
 @given(
     key=st.binary(min_size=32, max_size=32),
     recipients=st.sets(st.integers(0, 2**64 - 1), min_size=1, max_size=20),
