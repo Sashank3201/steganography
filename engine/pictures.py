@@ -17,7 +17,7 @@ from engine.errors import CarrierError
 FORMATS = ("JPEG", "PNG", "WEBP")
 
 # How much red, green and blue add to the brightness, as JPEG files define it.
-_WEIGHTS = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+_WEIGHTS = (0.299, 0.587, 0.114)
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,9 @@ def brightness_of(pixels: NDArray[np.uint8]) -> NDArray[np.float32]:
     """Return the brightness of height x width x colours, for one colour or three."""
     if pixels.shape[2] == 1:
         return pixels[:, :, 0].astype(np.float32)
-    values: NDArray[np.float32] = pixels.astype(np.float32) @ _WEIGHTS
+    values = np.zeros(pixels.shape[:2], dtype=np.float32)
+    for colour, weight in enumerate(_WEIGHTS):  # One at a time, because pictures can be large.
+        values += pixels[:, :, colour] * np.float32(weight)
     return values
 
 

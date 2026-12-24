@@ -14,6 +14,7 @@ from engine.carriers.jpeg_file import START_OF_IMAGE, JpegImage
 from engine.carriers.png_lsb import PNG_SIGNATURE, PngCarrier
 from engine.detect.features import filter_features, histogram_features
 from engine.detect.models import CleanScores, LinearModel, TreeModel, load_arrays
+from engine.detect.sampling import windows
 from engine.detect.statistics import chance_of_even_pairs, rs_estimate, weighted_stego_estimate
 from engine.errors import CarrierError
 from engine.stego import carries_robust_message
@@ -23,6 +24,9 @@ DETECTORS_FILE = Path(__file__).parent / "detectors.npz"
 # There is one pair of JPEG detectors around each of these qualities. An image is judged by the ones
 # whose average brightness step (of the standard tables) comes closest to its own.
 MEAN_STEPS = {75: 29.03, 85: 17.33, 90: 11.5, 95: 5.77, 98: 2.36}
+
+# How many pixels to look at in one go.
+_WINDOW = 1_000_000
 
 # Below this chance, it is safe to say that the last bits of an image are not all random.
 _SMALLEST_REAL_CHANCE = 0.001
@@ -66,11 +70,15 @@ def load_detectors() -> Mapping[str, NDArray[Any]]:
 
 def pixel_scores(pixels: NDArray[np.uint8]) -> dict[str, float | None]:
     """Return the raw score of each check for PNG images, or None where it cannot tell."""
-    share, margin = weighted_stego_estimate(pixels)
-    chance = chance_of_even_pairs(pixels)
+    parts = windows(pixels, _WINDOW)
+    estimates = [weighted_stego_estimate(part) for part in parts]
+    # The usual way to combine measurements: the smaller the margin of error, the more it counts.
+    trust = np.array([1 / estimate.margin**2 for estimate in estimates])
+    share = float(trust @ [estimate.share for estimate in estimates] / max(trust.sum(), 1e-9))
+    chance = chance_of_even_pairs(np.concatenate([part.reshape(-1) for part in parts]))
     return {
-        "weighted": share if margin <= _LARGEST_USEFUL_MARGIN else None,
-        "rs": rs_estimate(pixels),
+        "weighted": share if trust.sum() >= 1 / _LARGEST_USEFUL_MARGIN**2 else None,
+        "rs": float(np.mean([rs_estimate(part) for part in parts])),
         # A clear no is a no. It does not matter that most photos give an even clearer one.
         "chi-square": chance if chance > _SMALLEST_REAL_CHANCE else 0.0,
     }

@@ -76,9 +76,8 @@ def _overlay(
 ) -> Overlay:
     height, width = original.brightness.shape
     moved = cv2.warpPerspective(leak, movement, (width, height), flags=cv2.INTER_CUBIC)
-    inside = cv2.warpPerspective(
-        np.ones_like(leak), movement, (width, height), flags=cv2.INTER_NEAREST
-    )
+    everywhere = np.ones(leak.shape, dtype=np.uint8)
+    inside = cv2.warpPerspective(everywhere, movement, (width, height), flags=cv2.INTER_NEAREST)
     rows, columns = height // 8, width // 8
     blocks = inside[: 8 * rows, : 8 * columns].reshape(rows, 8, columns, 8)
     covered = blocks.min(axis=(1, 3), initial=1) > 0

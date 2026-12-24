@@ -8,7 +8,11 @@ from numpy.typing import NDArray
 
 from engine.carriers.jpeg_dct import WAVES
 from engine.carriers.jpeg_file import JpegImage
+from engine.detect.sampling import windows
 from engine.errors import CarrierError
+
+# How many blocks to look at in one go: about a megapixel.
+_WINDOW = 16_000
 
 # Frequencies that are rarely zero, as (row, column). The first nine get their own histograms.
 _FREQUENT = [(0, 1), (1, 0), (2, 0), (1, 1), (0, 2), (0, 3), (1, 2), (2, 1), (3, 0)]
@@ -22,14 +26,21 @@ def histogram_features(image: JpegImage) -> NDArray[np.float32]:
     compressed again has the same content but no traces of the hiding ("calibration"). And in a
     clean photo, a value and its negative are equally common.
     """
-    values = _luma(image)
+    steps = image.luma_steps
+    parts = [
+        _histogram_features(part.astype(np.int64), steps) for part in windows(_luma(image), _WINDOW)
+    ]
+    return np.asarray(np.mean(parts, axis=0), dtype=np.float32)
+
+
+def _histogram_features(values: NDArray[np.int64], steps: NDArray[np.int64]) -> NDArray[np.float64]:
     actual = _describe(values)
-    expected = _describe(_moved_and_compressed_again(values, image.luma_steps))
+    expected = _describe(_moved_and_compressed_again(values, steps))
     histograms = actual[:112]
     opposite = [histograms[:13], *histograms[13:].reshape(9, 11)]
     return np.concatenate(
         [actual - expected, *(h[len(h) // 2 + 1 :] - h[: len(h) // 2][::-1] for h in opposite)]
-    ).astype(np.float32)
+    )
 
 
 def filter_features(image: JpegImage) -> NDArray[np.float32]:
@@ -40,7 +51,14 @@ def filter_features(image: JpegImage) -> NDArray[np.float32]:
     count how strong the responses are, separately for each position relative to the 8x8 blocks.
     """
     steps = image.luma_steps
-    pixels = _to_pixels(_luma(image), steps).astype(np.float32)
+    parts = [
+        _filter_features(part.astype(np.int64), steps) for part in windows(_luma(image), _WINDOW)
+    ]
+    return np.asarray(np.mean(parts, axis=0), dtype=np.float32)
+
+
+def _filter_features(values: NDArray[np.int64], steps: NDArray[np.int64]) -> NDArray[np.float32]:
+    pixels = _to_pixels(values, steps).astype(np.float32)
     # Coarser compression leaves stronger responses. This makes them comparable.
     pixels /= np.float32(steps.mean() / 7.2)
     height, width = ((side - 8) // 8 for side in pixels.shape)
@@ -76,8 +94,8 @@ def _slide(
     return total
 
 
-def _luma(image: JpegImage) -> NDArray[np.int64]:
-    values = image.components[0].astype(np.int64)
+def _luma(image: JpegImage) -> NDArray[np.int16]:
+    values = image.components[0]
     if min(values.shape[:2]) < 3:  # The moved copy is one block smaller and needs neighbours, too.
         raise CarrierError("This image is too small to analyze.")
     return values

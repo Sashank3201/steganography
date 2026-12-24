@@ -79,10 +79,10 @@ class _PngCanvas:
         self._before = self._image.pixels.copy()
 
     def paint(self, changes: NDArray[np.float32]) -> bytes:
-        pattern = pixels_of(changes)
+        pattern = np.round(pixels_of(changes)).astype(np.int16)
         rows, columns = pattern.shape
-        after = self._before[:rows, :columns] + np.round(pattern)[:, :, None]
-        self._image.pixels[:rows, :columns] = np.clip(after, 0, 255)
+        after = self._before[:rows, :columns] + pattern[:, :, None]
+        self._image.pixels[:rows, :columns] = np.clip(after, 0, 255, out=after)
         return self._image.to_bytes()
 
 
