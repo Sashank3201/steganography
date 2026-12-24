@@ -1,52 +1,35 @@
-"""Which attacks does a hidden message survive?
+"""What does a message in robust mode survive?
 
 Run with: uv run --group bench python -m benchmarks.robustness
 """
 
+import argparse
+import json
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from itertools import repeat
+from typing import Any
 
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 
-import engine.crypto
 from benchmarks.attacks import ATTACKS, Attack
-from benchmarks.pictures import COVER_QUALITY, covers
+from benchmarks.common import PASSWORD, as_jpeg, prepare_engine
+from benchmarks.photos import halved, photos
 from engine.carriers.jpeg_dct import QimCarrier
 from engine.carriers.jpeg_file import JpegImage
 from engine.errors import StegError
 from engine.stego import Mode, embed, extract
-from tests.jpegs import pixels_of
+from tests.jpegs import jpeg_bytes, pixels_of
 
-PASSWORD = "benchmark password"  # noqa: S105 - protects nothing
+PHOTOS = 100
+QUALITY = 90
 MESSAGE = b"Meet at the usual place, 9pm"
 
-# Every try hides the message in other places, which decides whether a borderline attack succeeds.
-TRIES = 5
 
-
-@dataclass
-class Result:
-    recovered: dict[Mode, list[int]]
-    """For each attack, how many tries got the message back."""
-    psnr: dict[Mode, float]
-    growth: dict[Mode, float]
-    wrong_bits: list[float]
-
-
-def measure(cover: bytes) -> Result:
-    # Deriving keys is slow on purpose, to protect passwords. It has no influence on robustness.
-    engine.crypto.ARGON2_ITERATIONS, engine.crypto.ARGON2_MEMORY_KIB = 1, 64
-
-    copies = {mode: [embed(cover, MESSAGE, PASSWORD, mode) for _ in range(TRIES)] for mode in Mode}
-    return Result(
-        recovered={
-            mode: [sum(_recovers(attack(copy)) for copy in copies[mode]) for attack in ATTACKS]
-            for mode in Mode
-        },
-        psnr={mode: _psnr(cover, copies[mode][0]) for mode in Mode},
-        growth={mode: len(copies[mode][0]) / len(cover) - 1 for mode in Mode},
-        wrong_bits=_wrong_bits(cover),
-    )
+def measure(cover: bytes, mode: Mode) -> list[bool]:
+    """Hide a message and tell, for every attack, whether it can still be read afterwards."""
+    stego = embed(cover, MESSAGE, PASSWORD, mode)
+    return [_recovers(attack(stego)) for attack in ATTACKS]
 
 
 def _recovers(jpeg: bytes) -> bool:
@@ -56,11 +39,14 @@ def _recovers(jpeg: bytes) -> bool:
         return False
 
 
-def _psnr(before: bytes, after: bytes) -> float:
-    return float(10 * np.log10(255**2 / np.mean((pixels_of(before) - pixels_of(after)) ** 2)))
+def quality(cover: bytes) -> tuple[float, float]:
+    """Return the PSNR of a robust message, and how much larger it makes the file."""
+    stego = embed(cover, MESSAGE, PASSWORD, Mode.ROBUST)
+    error = np.mean((pixels_of(cover) - pixels_of(stego)) ** 2)
+    return float(10 * np.log10(255**2 / error)), len(stego) / len(cover) - 1
 
 
-def _wrong_bits(cover: bytes) -> list[float]:
+def wrong_bits(cover: bytes) -> list[float]:
     """Fill every slot, to have enough bits to count, and see how many each attack flips."""
     carrier = QimCarrier(JpegImage.from_bytes(cover))
     slots = np.arange(carrier.n_slots)
@@ -77,42 +63,48 @@ def _wrong_bits(cover: bytes) -> list[float]:
     return [share(attack) for attack in ATTACKS]
 
 
+def document() -> bytes:
+    """Return a page of black text on white, A4 at 150 dots per inch."""
+    page = Image.new("RGB", (1240, 1754), "white")
+    draw, font = ImageDraw.Draw(page), ImageFont.load_default(22)
+    for line, y in enumerate(range(120, 1640, 34)):
+        if line % 9:
+            text = f"{line}. Quarterly results, confidential draft, please do not distribute. " * 2
+            draw.text((110, y), text[: 70 + line * 7 % 25], fill="black", font=font)
+    return jpeg_bytes(page, QUALITY)
+
+
+def run(count: int = PHOTOS) -> dict[str, Any]:
+    covers = [as_jpeg(halved(photo), QUALITY) for photo in photos(0, count)]
+    page = document()
+    with ProcessPoolExecutor(initializer=prepare_engine) as pool:
+        robust = list(pool.map(measure, covers, repeat(Mode.ROBUST)))
+        secret = list(pool.map(measure, covers[: count // 4], repeat(Mode.SECRET)))
+        # The same page every time, but the message always ends up in other places.
+        on_page = list(pool.map(measure, repeat(page, 20), repeat(Mode.ROBUST)))
+        wrong = np.mean(list(pool.map(wrong_bits, covers)), axis=0)
+        psnr, growth = np.transpose(list(pool.map(quality, covers)))
+    return {
+        "photos": count,
+        "message size": len(MESSAGE),
+        "psnr": {"average": psnr.mean(), "worst": psnr.min()},
+        "file growth": growth.mean(),
+        "attacks": {
+            attack.name: {
+                "robust": float(np.mean([result[index] for result in robust])),
+                "secret": float(np.mean([result[index] for result in secret])),
+                "document": float(np.mean([result[index] for result in on_page])),
+                "wrong bits": None if np.isnan(wrong[index]) else float(wrong[index]),
+            }
+            for index, attack in enumerate(ATTACKS)
+        },
+    }
+
+
 def main() -> None:
-    pictures = covers()
-    with ProcessPoolExecutor() as pool:
-        results = dict(zip(pictures, pool.map(measure, pictures.values()), strict=True))
-
-    print(
-        f"{len(results)} pictures at JPEG quality {COVER_QUALITY}, {len(MESSAGE)}-byte message, "
-        f"{TRIES} tries each\n"
-    )
-    print("| Attack | Secret mode | Robust mode | Bits wrong before correction |")
-    print("| --- | --- | --- | --- |")
-    for index, attack in enumerate(ATTACKS):
-        secret, robust = (
-            sum(result.recovered[mode][index] for result in results.values())
-            / (TRIES * len(results))
-            for mode in Mode
-        )
-        wrong = np.mean([result.wrong_bits[index] for result in results.values()])
-        shown = "-" if np.isnan(wrong) else f"{wrong:.1%}"
-        print(f"| {attack} | {secret:.0%} | {robust:.0%} | {shown} |")
-
-    print("\nWhere robust mode fails for some pictures only:")
-    for index, attack in enumerate(ATTACKS):
-        rates = {name: result.recovered[Mode.ROBUST][index] for name, result in results.items()}
-        weak = [f"{name} {rate}/{TRIES}" for name, rate in rates.items() if rate < TRIES]
-        if weak and any(rates.values()):
-            print(f"- {attack}: {', '.join(weak)}")
-
-    print()
-    for mode in Mode:
-        psnr = [result.psnr[mode] for result in results.values()]
-        growth = np.mean([result.growth[mode] for result in results.values()])
-        print(
-            f"{mode}: PSNR {min(psnr):.1f} dB at worst, {np.mean(psnr):.1f} dB on average; "
-            f"files change size by {growth:+.1%} on average"
-        )
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--photos", type=int, default=PHOTOS, help="use fewer for a quick look")
+    print(json.dumps(run(parser.parse_args().photos), indent=2))
 
 
 if __name__ == "__main__":
