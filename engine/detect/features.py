@@ -78,7 +78,7 @@ def _slide(
 
 def _luma(image: JpegImage) -> NDArray[np.int64]:
     values = image.components[0].astype(np.int64)
-    if min(values.shape[:2]) < 2:
+    if min(values.shape[:2]) < 3:  # The moved copy is one block smaller and needs neighbours, too.
         raise CarrierError("This image is too small to analyze.")
     return values
 

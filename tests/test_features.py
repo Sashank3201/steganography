@@ -41,7 +41,7 @@ def test_flat_image_gives_finite_features(features: object) -> None:
 
 
 @both
-@pytest.mark.parametrize("size", [(8, 8), (200, 8), (8, 200)])
+@pytest.mark.parametrize("size", [(8, 8), (16, 16), (200, 16), (16, 200)])
 def test_tiny_images_are_refused(features: object, size: tuple[int, int]) -> None:
     assert callable(features)
     with pytest.raises(CarrierError, match="too small"):

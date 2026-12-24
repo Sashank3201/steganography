@@ -1,5 +1,6 @@
 """Command-line interface to the engine."""
 
+import math
 import os
 import sys
 from collections.abc import Iterator
@@ -10,6 +11,7 @@ from typing import Annotated
 import typer
 
 from engine import stego
+from engine.detect import analysis
 from engine.errors import StegError
 from engine.stego import Mode
 
@@ -110,3 +112,20 @@ def capacity(image: InputImage) -> None:
         for mode in Mode:
             if mode in sizes:
                 typer.echo(f"{mode}: {sizes[mode]} bytes")
+
+
+@app.command()
+def analyze(image: InputImage) -> None:
+    """Look for traces of hidden data in an image."""
+    with _errors_as_messages():
+        report = analysis.analyze(image.read_bytes())
+
+    def rounded_down(suspicion: float) -> float:
+        return math.floor(suspicion * 1000) / 1000  # Never claim more certainty than there is.
+
+    overall = rounded_down(report.suspicion)
+    typer.echo(f"Suspicion: {overall:.1%}")
+    typer.echo(f"{1 - overall:.1%} of clean photos look at least this suspicious.\n")
+    for check in report.checks:
+        shown = "?" if check.suspicion is None else f"{rounded_down(check.suspicion):.1%}"
+        typer.echo(f"{shown:>6}  {check.name}: {check.finding}")

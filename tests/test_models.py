@@ -65,3 +65,12 @@ def test_models_survive_saving(tmp_path: Path) -> None:
     assert LinearModel.load(arrays, "a").score(np.array([3.0, 1.0])) == 1.5
     assert TreeModel.load(arrays, "b/trees").score(np.array([6.0, 0, 2])) == 7
     assert CleanScores.load(arrays, "clean").suspicion(1.5) == pytest.approx(1 / 3)
+
+
+def test_files_with_python_objects_are_refused(tmp_path: Path) -> None:
+    # Loading pickled objects can run any code that the file's author put there.
+    path = tmp_path / "models.npz"
+    np.savez(path, trap=np.array([{"any": "object"}]))
+
+    with pytest.raises(ValueError, match="pickle"):
+        load_arrays(path)

@@ -46,9 +46,10 @@ class JstegCarrier(Carrier):
         return self._image.to_bytes()
 
 
-# How many bits to hide for each brightness coefficient that is not zero. Beyond this, our own
-# detector starts to see the difference (see benchmarks/detection.py).
-_BITS_PER_NONZERO = 0.2
+# The most bits to hide for each brightness coefficient that is not zero. At this rate, a detector
+# trained for exactly this case is right in 58% of all cases, where 50% would be a coin toss (see
+# benchmarks/detection.py). Above it, the rate climbs quickly.
+BITS_PER_NONZERO = 0.15
 
 
 class AdaptiveCarrier(Carrier):
@@ -79,7 +80,7 @@ class AdaptiveCarrier(Carrier):
 
     @property
     def budget(self) -> int:
-        return int(self._nonzero * _BITS_PER_NONZERO)
+        return int(self._nonzero * BITS_PER_NONZERO)
 
     def costs(self, slots: NDArray[np.int64]) -> NDArray[np.float32]:
         costs: NDArray[np.float32] = self._costs[self._positions(slots)]

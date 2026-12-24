@@ -53,6 +53,11 @@ class PngCarrier(Carrier):
                 raise CarrierError("This PNG is damaged and cannot be read.") from error
         return cls(np.atleast_3d(pixels), metadata)
 
+    @property
+    def pixels(self) -> NDArray[np.uint8]:
+        """The colour values as height x width x colours, without transparency."""
+        return self._values.reshape(self._shape)[:, :, : self._colours]
+
     def to_bytes(self) -> bytes:
         """Encode as PNG, which is lossless, so every hidden bit survives."""
         pixels = self._values.reshape(self._shape)

@@ -64,7 +64,8 @@ def open_header(raw: bytes) -> Header:
         raise NoMessageError(NO_MESSAGE)
     if version != VERSION:
         raise UnsupportedVersionError(
-            f"The message uses payload format {version}; this version reads format {VERSION}."
+            f"The message uses payload format {version}, but this program only knows format "
+            f"{VERSION}. It was hidden with a newer version, or the image was changed."
         )
     if body_size < TAG_SIZE:
         raise DamagedMessageError(DAMAGED)

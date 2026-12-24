@@ -1,11 +1,9 @@
 """Real photos for training and testing: the Open Images validation set, licensed CC BY 2.0.
 
-They are downloaded on first use. Halving their size removes nearly all traces of the JPEG
-compression they arrive with, which would otherwise confuse the detectors.
+They are downloaded on first use.
 """
 
 import hashlib
-import io
 import re
 import time
 import urllib.request
@@ -22,7 +20,7 @@ _ENTRY = re.compile(r"<Key>validation/([0-9a-f]{16})\.jpg</Key>.*?<ETag>&quot;([
 
 
 def photos(first: int, count: int) -> list[Path]:
-    """Return PNG files of `count` suitable photos, skipping the first ones. Always the same."""
+    """Return JPEG files of `count` suitable photos, skipping the first ones. Always the same."""
     _CACHE.mkdir(parents=True, exist_ok=True)
     found: list[Path] = []
     after = ""
@@ -32,37 +30,54 @@ def photos(first: int, count: int) -> list[Path]:
             # Ask for no more than needed: about nine in ten photos are suitable.
             missing = first + count - len(found)
             entries = _ENTRY.findall(listing.decode())[: missing + missing // 5 + 1]
-            found += [path for path in pool.map(_fetch, *zip(*entries, strict=True)) if path]
+            fetched = pool.map(_fetch, *zip(*entries, strict=True))
+            found += [path for path in fetched if is_suitable(path)]
             after = entries[-1][0] + ".jpg"
     return found[first : first + count]
 
 
-def prepare(jpeg: bytes) -> Image.Image | None:
-    """Halve a photo and cut out the middle, or return None if it is too small or not in colour."""
-    with Image.open(io.BytesIO(jpeg)) as photo:
-        if photo.mode != "RGB" or max(photo.size) < 2 * WIDTH or min(photo.size) < 2 * HEIGHT:
-            return None
-        small = photo.resize((photo.width // 2, photo.height // 2), Image.Resampling.LANCZOS)
-    if small.height > small.width:
-        small = small.transpose(Image.Transpose.TRANSPOSE)
-    left, top = (small.width - WIDTH) // 2, (small.height - HEIGHT) // 2
-    return small.crop((left, top, left + WIDTH, top + HEIGHT))
+def is_suitable(photo: Path) -> bool:
+    """Tell whether a photo is in colour and still large enough after halving it."""
+    with Image.open(photo) as image:
+        width, height = image.size
+        return (
+            image.mode == "RGB"
+            and max(width, height) >= 2 * WIDTH
+            and min(width, height) >= 2 * HEIGHT
+        )
 
 
-def _fetch(name: str, checksum: str) -> Path | None:
-    path, unsuitable = _CACHE / f"{name}.png", _CACHE / f"{name}.unsuitable"
-    if unsuitable.exists():
-        return None
+def halved(photo: Path) -> Image.Image:
+    """Return the middle of the photo at half its size.
+
+    Halving removes nearly all traces of the compression that the photo arrived with.
+    """
+    with Image.open(photo) as image:
+        small = image.resize((image.width // 2, image.height // 2), Image.Resampling.LANCZOS)
+    return _middle(small)
+
+
+def at_original_size(photo: Path) -> Image.Image:
+    """Return the middle of the photo as it is, with all traces of its history."""
+    with Image.open(photo) as image:
+        return _middle(image)
+
+
+def _middle(image: Image.Image) -> Image.Image:
+    if image.height > image.width:
+        image = image.transpose(Image.Transpose.TRANSPOSE)
+    left, top = (image.width - WIDTH) // 2, (image.height - HEIGHT) // 2
+    return image.crop((left, top, left + WIDTH, top + HEIGHT))
+
+
+def _fetch(name: str, checksum: str) -> Path:
+    path = _CACHE / f"{name}.jpg"
     if not path.exists():
-        jpeg = _download(f"validation/{name}.jpg")
-        if hashlib.md5(jpeg, usedforsecurity=False).hexdigest() != checksum:
+        content = _download(f"validation/{name}.jpg")
+        if hashlib.md5(content, usedforsecurity=False).hexdigest() != checksum:
             raise OSError(f"Photo {name} arrived damaged.")
-        prepared = prepare(jpeg)
-        if prepared is None:
-            unsuitable.touch()
-            return None
         partial = path.with_suffix(".partial")
-        prepared.save(partial, "PNG", compress_level=1)
+        partial.write_bytes(content)
         partial.rename(path)
     return path
 

@@ -15,6 +15,7 @@ from engine.errors import (
     CarrierError,
     DamagedMessageError,
     NoMessageError,
+    UnsupportedVersionError,
     WeakPasswordError,
 )
 from engine.payload import OVERHEAD
@@ -119,10 +120,12 @@ def test_changed_image_is_reported_as_damaged() -> None:
     cover = noise_png()
     stego = pixels_of(embed(cover, b"x" * capacity(cover), PASSWORD)).copy()
     outcomes = set()
-    for row in range(20):  # A few of these hit the salt or header, which looks like no message.
+    for row in range(20):  # A few of these hit the salt or header, which looks different.
         changed = stego.copy()
         changed[row, 0, 0] ^= 1
-        with pytest.raises((DamagedMessageError, NoMessageError)) as caught:
+        with pytest.raises(
+            (DamagedMessageError, NoMessageError, UnsupportedVersionError)
+        ) as caught:
             extract(png_bytes(Image.fromarray(changed)), PASSWORD)
         outcomes.add(caught.type)
 

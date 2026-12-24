@@ -79,7 +79,8 @@ def test_header_without_the_magic_means_no_message() -> None:
 def test_unknown_version_is_reported() -> None:
     header, _ = seal(b"message", KEY, SALT)
 
-    with pytest.raises(UnsupportedVersionError, match="99"):
+    # A damaged version number looks the same as a future one, so the message has to name both.
+    with pytest.raises(UnsupportedVersionError, match=r"format 99.*newer version.*was changed"):
         open_header(header[:4] + bytes([99]) + header[5:])
 
 

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from engine.carriers.jpeg_file import JpegImage
@@ -30,6 +30,7 @@ def test_any_message_that_fits_comes_back(
     mode: Mode, colour: str, quality: int, seed: int, data: st.DataObject
 ) -> None:
     cover = jpeg_bytes(scene(300, 260, colour, seed), quality)
+    assume(capacity(cover)[mode] > 0)  # Heavily compressed pictures have no room for secrets.
     message = data.draw(st.binary(max_size=capacity(cover)[mode]))
 
     assert extract(embed(cover, message, PASSWORD, mode), PASSWORD) == message

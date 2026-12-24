@@ -27,9 +27,11 @@ dev = [
     "reedsolo>=1.7", # Only checks our own Reed-Solomon code; the engine does not use it.
     "ruff>=0.14",
 ]
-bench = [ # Sample photos for the benchmarks.
+bench = [ # Training, measuring and drawing for the benchmarks.
+    "matplotlib>=3.11",
     "scikit-image>=0.26",
     "scikit-learn>=1.7",
+    "threadpoolctl>=3.6",
 ]
 
 [build-system]
@@ -46,7 +48,7 @@ line-length = 100
 select = ["E", "F", "W", "I", "N", "B", "UP", "S", "SIM", "PT", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"] # asserts and dummy passwords
+"tests/**" = ["S101", "S105", "S106", "S603"] # asserts, dummy passwords, running ourselves
 
 [tool.mypy]
 strict = true
@@ -54,7 +56,7 @@ untyped_calls_exclude = ["skimage"]
 packages = ["engine", "cli", "benchmarks", "tests"]
 
 [[tool.mypy.overrides]] # These libraries ship without type information.
-module = ["jpeglib", "reedsolo", "skimage.*", "sklearn.*"]
+module = ["jpeglib", "reedsolo", "skimage.*", "sklearn.*", "threadpoolctl"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

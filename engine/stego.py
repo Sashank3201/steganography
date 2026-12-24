@@ -114,6 +114,24 @@ def extract(stego: bytes, password: str) -> bytes:
     raise NoMessageError(NO_MESSAGE)
 
 
+def carries_robust_message(jpeg: JpegImage) -> bool:
+    """Tell whether an image holds a message in robust mode. Anyone can, even without the password.
+
+    The salt is stored with error correction at public positions. In any other image, the odds
+    that the error correction works out are practically zero.
+    """
+    channel = _Channel(QimCarrier(jpeg), RobustCoding())
+    if channel.space() < 0:
+        return False
+    picker = SlotPicker(channel.carrier.n_slots)
+    slots = picker.take(_SALT_SLOTS_KEY, channel.coding.slots_for(SALT_SIZE, picker.free))
+    try:
+        salt = channel.coding.decode(channel.carrier.read(slots), SALT_SIZE)
+    except UncorrectableError:
+        return False
+    return salt != bytes(SALT_SIZE)  # Pictures of nothing read as zeros, which is a valid codeword.
+
+
 def _channels(image: bytes) -> dict[Mode, _Channel]:
     if image.startswith(PNG_SIGNATURE):
         return {Mode.SECRET: _Channel(PngCarrier.from_bytes(image), PlainCoding())}

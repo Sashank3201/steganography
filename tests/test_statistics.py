@@ -80,8 +80,11 @@ def test_weighted_stego_knows_when_it_cannot_tell() -> None:
         np.zeros((1, 1), np.uint8),
         np.zeros((3, 500), np.uint8),
         np.tile(np.array([[0, 255]], np.uint8), (40, 20)),
+        # Here the equation of the RS analysis is not quadratic, or has no solution at all.
+        np.array([[3, 1, 0, 2], [2, 1, 2, 1], [1, 2, 0, 0], [3, 0, 2, 3]], np.uint8),
+        np.array([[2, 1, 3, 3], [2, 1, 0, 2], [2, 1, 0, 2], [2, 3, 2, 3]], np.uint8),
     ],
-    ids=["black", "white", "one pixel", "thin", "stripes"],
+    ids=["black", "white", "one pixel", "thin", "stripes", "linear", "unsolvable"],
 )
 def test_unusual_images_give_a_number(estimate: Estimator, pixels: NDArray[np.uint8]) -> None:
     assert np.isfinite(estimate(pixels))
