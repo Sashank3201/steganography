@@ -1,0 +1,9 @@
+# Only what the image needs. Everything else, secrets included, never reaches the build.
+*
+!engine
+!service
+!cli
+!pyproject.toml
+!uv.lock
+!README.md
+**/__pycache__

@@ -1,0 +1,125 @@
+# The whole system on one machine. Create the secrets first: python3 deploy/create_env.py
+
+name: steg
+
+x-ours: &ours # What everything that runs our code has in common.
+  image: steg-platform
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  environment:
+    STEG_MASTER_KEY: ${MASTER_KEY:?Create the secrets first with "python3 deploy/create_env.py"}
+    STEG_DATABASE_URL: postgresql+psycopg://steg:${DATABASE_PASSWORD}@database/steg
+    STEG_REDIS_URL: redis://:${QUEUE_PASSWORD}@queue/0
+    STEG_STORAGE_URL: http://storage:8333
+    STEG_STORAGE_ACCESS_KEY: steg
+    STEG_STORAGE_SECRET_KEY: ${STORAGE_PASSWORD}
+  # Whoever finds a hole in an image library ends up in a box: no rights, nothing to write to.
+  read_only: true
+  tmpfs: /tmp:size=512m
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  networks: [inside]
+  depends_on: &when_ready
+    setup:
+      condition: service_completed_successfully
+
+services:
+  api:
+    <<: *ours
+    command: uvicorn --factory service.api.app:create_app --host 0.0.0.0 --port 8000 --workers 2
+    ports: ["127.0.0.1:${PORT:-8000}:8000"]
+    networks: [inside, outside]
+    mem_limit: 1g
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/healthz", timeout=5)
+      interval: 10s
+      timeout: 6s
+      retries: 3
+      start_period: 30s
+
+  worker:
+    <<: *ours
+    command: >-
+      celery -A service.worker.app worker --loglevel INFO --without-mingle
+      --concurrency ${WORKERS:-2} --max-memory-per-child 1000000
+    mem_limit: ${WORKER_MEMORY:-4g}
+    stop_grace_period: 2m # Let running jobs finish.
+
+  scheduler:
+    <<: *ours
+    command: celery -A service.worker.app beat --loglevel WARNING --schedule /tmp/schedule
+    mem_limit: 256m
+
+  setup: # Runs once at every start: applies new migrations and creates the storage bucket.
+    <<: *ours
+    command: python -m service.setup
+    restart: "no"
+    depends_on:
+      database: { condition: service_healthy }
+      queue: { condition: service_healthy }
+      storage: { condition: service_healthy }
+
+  database:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: steg
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    volumes: ["database:/var/lib/postgresql"]
+    networks: [inside]
+    mem_limit: 1g
+    restart: unless-stopped
+    healthcheck:
+      test: pg_isready --username steg
+      interval: 2s
+      retries: 30
+
+  queue:
+    image: redis:8-alpine
+    # Nothing is ever written to disk, because passwords pass through here (encrypted).
+    command: >-
+      redis-server --save "" --appendonly no --requirepass ${QUEUE_PASSWORD}
+      --maxmemory 256mb --maxmemory-policy noeviction
+    environment:
+      REDISCLI_AUTH: ${QUEUE_PASSWORD}
+    read_only: true
+    networks: [inside]
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: redis-cli ping | grep PONG
+      interval: 2s
+      retries: 30
+
+  storage:
+    image: chrislusf/seaweedfs:4.59
+    # Only the S3 port knows passwords, so all other ports stay inside this container.
+    command: >-
+      server -dir=/data -ip=127.0.0.1 -ip.bind=127.0.0.1 -volume.max=0
+      -master.volumeSizeLimitMB=256 -master.telemetry=false
+      -s3 -s3.ip.bind=0.0.0.0 -s3.iam=false -s3.port.iceberg=0 -s3.port.lance=0
+    environment:
+      AWS_ACCESS_KEY_ID: steg
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_PASSWORD}
+    volumes: ["files:/data"]
+    networks: [inside]
+    mem_limit: 1g
+    restart: unless-stopped
+    healthcheck:
+      test: wget -q -O /dev/null http://127.0.0.1:8333/healthz && wget -q -O /dev/null http://127.0.0.1:9333/cluster/healthz
+      interval: 2s
+      retries: 30
+
+networks:
+  inside:
+    internal: true # No way to the internet, neither for the data nor for hostile images.
+  outside:
+
+volumes:
+  database:
+  files:

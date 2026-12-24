@@ -1,0 +1,43 @@
+# The database, queue and file storage that the tests need. Nothing is kept.
+# Start them with: docker compose -f deploy/compose.dev.yaml up -d --wait
+
+name: steg-dev
+
+services:
+  database:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: steg
+      POSTGRES_PASSWORD: test-only
+    command: postgres -c fsync=off -c max_connections=300
+    ports: ["127.0.0.1:55432:5432"]
+    tmpfs: /var/lib/postgresql
+    healthcheck:
+      test: pg_isready --username steg
+      interval: 1s
+      retries: 60
+
+  queue:
+    image: redis:8-alpine
+    command: redis-server --save "" --appendonly no --databases 100
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck:
+      test: redis-cli ping | grep PONG
+      interval: 1s
+      retries: 60
+
+  storage:
+    image: chrislusf/seaweedfs:4.59
+    command: >-
+      server -dir=/data -ip=127.0.0.1 -ip.bind=127.0.0.1 -volume.max=1000
+      -master.volumeSizeLimitMB=64 -master.telemetry=false
+      -s3 -s3.ip.bind=0.0.0.0 -s3.iam=false -s3.port.iceberg=0 -s3.port.lance=0
+    environment:
+      AWS_ACCESS_KEY_ID: test-access
+      AWS_SECRET_ACCESS_KEY: test-only-secret
+    ports: ["127.0.0.1:58333:8333"]
+    tmpfs: /data
+    healthcheck:
+      test: wget -q -O /dev/null http://127.0.0.1:8333/healthz && wget -q -O /dev/null http://127.0.0.1:9333/cluster/healthz
+      interval: 1s
+      retries: 60
