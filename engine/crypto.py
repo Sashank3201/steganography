@@ -17,6 +17,7 @@ from engine.errors import CapacityError, WeakPasswordError
 
 KEY_SIZE = 32
 SALT_SIZE = 16
+MARK_ID_SIZE = 8  # A recipient's mark is a random number of 64 bits.
 MIN_PASSWORD_LENGTH = 12
 
 # RFC 9106's recommended settings for machines that cannot spare 2 GiB per guess.
@@ -70,6 +71,19 @@ def derive_keys(password: str, salt: bytes) -> MessageKeys:
         header_slots=expand("header-slots"),
         body_slots=expand("body-slots"),
     )
+
+
+def random_signs(key: bytes, mark_id: int, count: int) -> NDArray[np.int8]:
+    """Return one recipient's sequence of +1 and -1.
+
+    Without the key it looks like coin tosses, and it says nothing about anybody else's sequence.
+    """
+    own_key = HKDFExpand(
+        hashes.SHA256(), KEY_SIZE, b"steg/v1/mark" + mark_id.to_bytes(MARK_ID_SIZE)
+    ).derive(key)
+    keystream = Cipher(algorithms.AES256(own_key), modes.CTR(bytes(16))).encryptor()
+    coins = np.frombuffer(keystream.update(bytes(count // 8 + 1)), dtype=np.uint8)
+    return 2 * np.unpackbits(coins, count=count).astype(np.int8) - 1
 
 
 class SlotPicker:

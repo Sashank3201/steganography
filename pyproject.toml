@@ -9,6 +9,7 @@ dependencies = [
     "cryptography>=46",
     "jpeglib~=1.0.2",
     "numpy>=2.1",
+    "opencv-python-headless>=4.12",
     "pillow>=12",
     "typer>=0.29",
 ]

@@ -130,6 +130,11 @@ class JpegImage:
             raise CarrierError(_DAMAGED)
 
 
+def check_jpeg(data: bytes) -> None:
+    """Refuse files that are damaged, unusual or too large, without decoding the picture."""
+    _take_apart(data)
+
+
 def _segments(data: bytes) -> Iterator[tuple[int, bytes]]:
     """Yield every segment of a JPEG up to the end of the first picture."""
     position = len(START_OF_IMAGE)

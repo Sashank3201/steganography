@@ -13,6 +13,10 @@ class CapacityError(StegError):
     """The message does not fit in the image."""
 
 
+class UnmarkableError(StegError):
+    """The image cannot carry a mark that would survive a leak."""
+
+
 class WeakPasswordError(StegError):
     """The password is too short to protect a message."""
 

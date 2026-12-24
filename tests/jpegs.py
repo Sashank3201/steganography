@@ -33,6 +33,19 @@ def scene(width: int = 320, height: int = 280, mode: str = "RGB", seed: int = 0)
     return image.convert(mode)
 
 
+def landscape(width: int = 480, height: int = 360, seed: int = 0) -> Image.Image:
+    """Shapes of every size laid over each other, like leaves, clouds or a crowd in a photo."""
+    random = np.random.default_rng(seed)
+    pixels = np.zeros((height, width, 3))
+    for size in (4, 8, 16, 32, 64, 128):
+        coarse = random.normal(0, size**0.7, (height // size + 2, width // size + 2, 3))
+        for channel in range(3):
+            layer = Image.fromarray(coarse[:, :, channel].astype(np.float32))
+            layer = layer.resize((width, height), Image.Resampling.BICUBIC)
+            pixels[:, :, channel] += np.asarray(layer)
+    return Image.fromarray(np.clip(pixels + 128, 0, 255).astype(np.uint8))
+
+
 def document(width: int = 480, height: int = 360) -> Image.Image:
     """Black text on a pure white page."""
     image = Image.new("RGB", (width, height), "white")
