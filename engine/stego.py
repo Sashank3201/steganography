@@ -8,11 +8,11 @@ from enum import StrEnum
 from PIL import Image
 
 from engine.carriers.base import Carrier
-from engine.carriers.jpeg_dct import JstegCarrier, QimCarrier
+from engine.carriers.jpeg_dct import AdaptiveCarrier, JstegCarrier, QimCarrier
 from engine.carriers.jpeg_file import START_OF_IMAGE, JpegImage
 from engine.carriers.png_lsb import PNG_SIGNATURE, PngCarrier
 from engine.crypto import KEY_SIZE, SALT_SIZE, SlotPicker, check_password_strength, derive_keys
-from engine.ecc.coding import Coding, PlainCoding, RobustCoding
+from engine.ecc.coding import Coding, PlainCoding, RobustCoding, SyndromeCoding
 from engine.ecc.reed_solomon import UncorrectableError
 from engine.errors import (
     CapacityError,
@@ -21,7 +21,16 @@ from engine.errors import (
     NoMessageError,
     StegError,
 )
-from engine.payload import DAMAGED, HEADER_SIZE, NO_MESSAGE, TAG_SIZE, open_header, seal, unseal
+from engine.payload import (
+    DAMAGED,
+    HEADER_SIZE,
+    NO_MESSAGE,
+    OVERHEAD,
+    TAG_SIZE,
+    open_header,
+    seal,
+    unseal,
+)
 
 # A robust message is only handed out if it was read back after saving at this JPEG quality.
 PROMISED_QUALITY = 75
@@ -32,10 +41,16 @@ _SALT_SLOTS_KEY = bytes(KEY_SIZE)
 
 
 class Mode(StrEnum):
-    """What to give up: a secret message is large and well hidden, a robust one hard to destroy."""
+    """How to hide a message."""
 
     SECRET = "secret"  # noqa: S105 - the name of a mode, not a password
+    """As hard to notice as possible."""
+
     ROBUST = "robust"
+    """Survives JPEG recompression, but is easy to notice."""
+
+    PLAIN = "plain"
+    """Holds the most, but is easy to detect. Meant for comparison."""
 
 
 @dataclass(frozen=True)
@@ -45,12 +60,19 @@ class _Channel:
     carrier: Carrier
     coding: Coding
 
-    def capacity(self) -> int:
+    def space(self) -> int:
         """Return the longest message that fits, or a negative number if not even an empty one."""
         free = self.carrier.n_slots
         for size in (SALT_SIZE, HEADER_SIZE):
             free -= self.coding.slots_for(size, free)
         return self.coding.largest(free) - TAG_SIZE
+
+    def capacity(self) -> int:
+        """Like space(), but also respect how much the image can take before changes stand out.
+
+        Only the sender can know this, because hiding a message changes it.
+        """
+        return min(self.space(), self.carrier.budget // 8 - OVERHEAD)
 
 
 def capacity(image: bytes) -> dict[Mode, int]:
@@ -63,7 +85,7 @@ def embed(cover: bytes, message: bytes, password: str, mode: Mode = Mode.SECRET)
     check_password_strength(password)
     channel = _channels(cover).get(mode)
     if channel is None:
-        raise CarrierError("Robust mode needs a JPEG image.")
+        raise CarrierError(f"{mode.capitalize()} mode needs a JPEG image.")
     limit = channel.capacity()
     if limit < 0:
         raise CapacityError("This image is too small to hold any message.")
@@ -101,7 +123,8 @@ def _channels(image: bytes) -> dict[Mode, _Channel]:
             # Robust comes first because its error correction tells right away, without the slow
             # key derivation, that an image holds no robust message.
             Mode.ROBUST: _Channel(QimCarrier(jpeg), RobustCoding()),
-            Mode.SECRET: _Channel(JstegCarrier(jpeg), PlainCoding()),
+            Mode.SECRET: _Channel(AdaptiveCarrier(jpeg), SyndromeCoding()),
+            Mode.PLAIN: _Channel(JstegCarrier(jpeg), PlainCoding()),
         }
     raise CarrierError("This file is not a PNG or JPEG image.")
 
@@ -111,18 +134,19 @@ def _write(channel: _Channel, message: bytes, password: str) -> None:
     keys = derive_keys(password, salt)
     header, body = seal(message, keys.encryption, salt)
 
-    picker = SlotPicker(channel.carrier.n_slots)
+    carrier, coding = channel.carrier, channel.coding
+    picker = SlotPicker(carrier.n_slots)
     for key, part in (
         (_SALT_SLOTS_KEY, salt),
         (keys.header_slots, header),
         (keys.body_slots, body),
     ):
-        count = channel.coding.slots_for(len(part), picker.free)
-        channel.carrier.write(picker.take(key, count), channel.coding.encode(part, count))
+        slots = picker.take(key, coding.slots_for(len(part), picker.free))
+        carrier.write(slots, coding.encode(part, carrier.read(slots), carrier.costs(slots)))
 
 
 def _read(channel: _Channel, password: str) -> bytes:
-    if channel.capacity() < 0:
+    if channel.space() < 0:
         raise NoMessageError(NO_MESSAGE)
     picker = SlotPicker(channel.carrier.n_slots)
 

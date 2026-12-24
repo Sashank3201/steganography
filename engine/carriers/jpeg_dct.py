@@ -1,16 +1,20 @@
 """Hide bits in a JPEG's DCT coefficients, the numbers the file actually stores.
 
-JstegCarrier holds many bits and changes little, but any recompression destroys them.
-QimCarrier holds few bits and changes more, and they survive recompression.
+JstegCarrier is the simple classic: it holds many bits but is easy to detect.
+AdaptiveCarrier knows how noticeable each change would be, so that the coding can avoid the worst.
+QimCarrier holds few bits and changes more, but they survive recompression.
 """
+
+import os
 
 import numpy as np
 from numpy.typing import NDArray
 
+from engine.carriers.base import Carrier
 from engine.carriers.jpeg_file import MAX_COEFFICIENT, JpegImage
 
 
-class JstegCarrier:
+class JstegCarrier(Carrier):
     """One bit in the last bit of each coefficient (JSteg).
 
     Zeros are skipped because they are what makes a JPEG small, and ones because they would turn
@@ -42,6 +46,66 @@ class JstegCarrier:
         return self._image.to_bytes()
 
 
+# How many bits to hide for each brightness coefficient that is not zero. Beyond this, our own
+# detector starts to see the difference (see benchmarks/detection.py).
+_BITS_PER_NONZERO = 0.2
+
+
+class AdaptiveCarrier(Carrier):
+    """One bit in the last bit of every brightness coefficient, zeros included, at a price.
+
+    Changes disappear in hair, leaves or gravel but stand out in a clear sky. So a change costs
+    more the calmer its block and the blocks around it are, and the larger the step is by which
+    the picture changes. This is the idea behind UERD (Guo and others, 2015).
+
+    Only the sender needs the costs. Unlike in JSteg, a bit is changed by adding or subtracting 1
+    at random, which avoids the telltale pairs of values that only ever change into each other.
+    """
+
+    def __init__(self, image: JpegImage) -> None:
+        self._image = image
+        luma, steps = image.components[0], image.luma_steps
+        self._values = luma.reshape(-1)
+        self.n_slots = luma.shape[0] * luma.shape[1] * 63
+        self._nonzero = int(np.count_nonzero(luma)) - int(np.count_nonzero(luma[:, :, 0, 0]))
+
+        strength = np.abs(luma.astype(np.int64)) * steps
+        strength[:, :, 0, 0] = 0  # A block's average brightness says nothing about its texture.
+        padded = np.pad(strength.sum(axis=(2, 3)), 1, mode="edge")
+        nearby = np.lib.stride_tricks.sliding_window_view(padded, (3, 3)).sum(axis=(2, 3))
+        # The block itself counts four times as much as each of its eight neighbours.
+        busyness = np.maximum(nearby + 3 * padded[1:-1, 1:-1], 0.01)
+        self._costs = (steps / busyness[:, :, None, None]).astype(np.float32).reshape(-1)
+
+    @property
+    def budget(self) -> int:
+        return int(self._nonzero * _BITS_PER_NONZERO)
+
+    def costs(self, slots: NDArray[np.int64]) -> NDArray[np.float32]:
+        costs: NDArray[np.float32] = self._costs[self._positions(slots)]
+        return costs
+
+    def read(self, slots: NDArray[np.int64]) -> NDArray[np.uint8]:
+        return (self._values[self._positions(slots)] & 1).astype(np.uint8)
+
+    def write(self, slots: NDArray[np.int64], bits: NDArray[np.uint8]) -> None:
+        positions = self._positions(slots)
+        changed = positions[(self._values[positions] & 1) != bits]
+        coins = np.frombuffer(os.urandom(len(changed) // 8 + 1), dtype=np.uint8)
+        change = 2 * np.unpackbits(coins)[: len(changed)].astype(np.int16) - 1
+        values = self._values[changed]
+        change[values >= MAX_COEFFICIENT] = -1
+        change[values <= -MAX_COEFFICIENT] = 1
+        self._values[changed] = values + change
+
+    def to_bytes(self) -> bytes:
+        return self._image.to_bytes()
+
+    def _positions(self, slots: NDArray[np.int64]) -> NDArray[np.int64]:
+        # The first of the 64 values in each block, its average brightness, is not a slot.
+        return slots + slots // 63 + 1
+
+
 # QIM settings. Changing any of these makes existing messages unreadable.
 #
 # Middle frequencies: lower ones are easier to see, higher ones are the first to be lost. The
@@ -55,7 +119,7 @@ _WAVES = np.cos((2 * np.arange(8) + 1) * np.arange(8)[:, None] * np.pi / 16) / 2
 _WAVES[0] /= np.sqrt(2)
 
 
-class QimCarrier:
+class QimCarrier(Carrier):
     """One bit in each of six brightness frequencies of every block (quantization index modulation).
 
     An even multiple of the spacing means 0 and an odd one means 1. Recompression moves a value a

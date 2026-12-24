@@ -12,7 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
-from engine.carriers.base import TOO_LARGE, check_size
+from engine.carriers.base import TOO_LARGE, Carrier, check_size
 from engine.errors import CarrierError
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -21,7 +21,7 @@ _BIT_DEPTH_OFFSET = 24  # Signature (8), IHDR length and name (8), width and hei
 _KEPT_METADATA = ("icc_profile", "dpi", "exif")
 
 
-class PngCarrier:
+class PngCarrier(Carrier):
     """A decoded PNG whose colour values each offer one slot. Transparency is never touched."""
 
     def __init__(self, pixels: NDArray[np.uint8], metadata: dict[str, Any]) -> None:

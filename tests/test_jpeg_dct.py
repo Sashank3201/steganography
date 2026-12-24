@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from PIL import Image
 
 from engine.carriers.base import Carrier
-from engine.carriers.jpeg_dct import JstegCarrier, QimCarrier
+from engine.carriers.jpeg_dct import AdaptiveCarrier, JstegCarrier, QimCarrier
 from engine.carriers.jpeg_file import JpegImage
 from tests.jpegs import document, jpeg_bytes, pixels_of, recompress, scene
 
@@ -75,6 +75,87 @@ def test_jsteg_never_creates_a_value_that_cannot_be_saved() -> None:
     saved = JpegImage.from_bytes(carrier.to_bytes())
 
     assert saved.components[0][0, 0, 1, 1:5].tolist() == [1022, 1022, -1022, -1023]
+
+
+# Adaptive: last bits again, but with a price for every change.
+
+
+def half_flat(quality: int = 90) -> JpegImage:
+    """A picture whose left half is one even colour and whose right half is busy."""
+    picture = scene(320, 160)
+    picture.paste((90, 120, 160), (0, 0, 160, 160))
+    return JpegImage.from_bytes(jpeg_bytes(picture, quality))
+
+
+@pytest.mark.parametrize("mode", ["L", "RGB"])
+def test_adaptive_finds_the_same_slots_and_bits_after_saving(mode: str) -> None:
+    carrier = AdaptiveCarrier(JpegImage.from_bytes(jpeg_bytes(scene(70, 50, mode))))
+    bits = fill(carrier)
+
+    saved = AdaptiveCarrier(JpegImage.from_bytes(carrier.to_bytes()))
+
+    assert saved.n_slots == carrier.n_slots == 9 * 7 * 63  # All but one value of every block.
+    assert np.array_equal(saved.read(np.arange(saved.n_slots)), bits)
+
+
+def test_adaptive_changes_brightness_by_one_step_up_or_down() -> None:
+    jpeg = jpeg_bytes(scene())
+    before = JpegImage.from_bytes(jpeg)
+    carrier = AdaptiveCarrier(JpegImage.from_bytes(jpeg))
+    fill(carrier)
+
+    after = JpegImage.from_bytes(carrier.to_bytes())
+
+    change = after.components[0].astype(int) - before.components[0]
+    assert set(np.unique(change)) == {-1, 0, 1}
+    assert np.mean(change[change != 0] > 0) == pytest.approx(0.5, abs=0.02)
+    assert not change[:, :, 0, 0].any()
+    assert np.array_equal(after.components[1], before.components[1])
+    assert np.array_equal(after.components[2], before.components[2])
+
+
+def test_adaptive_never_creates_a_value_that_cannot_be_saved() -> None:
+    image = JpegImage.from_bytes(jpeg_bytes(scene(64, 64)))
+    image.components[0][0, 0, 1, 1:3] = [1023, -1023]
+    carrier = AdaptiveCarrier(image)
+    carrier.write(np.arange(carrier.n_slots), np.zeros(carrier.n_slots, dtype=np.uint8))
+
+    saved = JpegImage.from_bytes(carrier.to_bytes())
+
+    assert saved.components[0][0, 0, 1, 1:3].tolist() == [1022, -1022]
+
+
+def test_changes_cost_more_in_flat_areas_than_in_busy_ones() -> None:
+    carrier = AdaptiveCarrier(half_flat())
+    costs = carrier.costs(np.arange(carrier.n_slots)).reshape(20, 40, 63)
+
+    assert np.isfinite(costs).all()
+    assert costs[:, :19].min() > 100 * np.median(costs[:, 21:])
+
+
+def test_changes_cost_more_where_a_step_is_larger() -> None:
+    image = half_flat()
+    carrier = AdaptiveCarrier(image)
+
+    costs = carrier.costs(np.arange(63))
+
+    steps = image.luma_steps.reshape(-1)[1:]
+    assert np.allclose(costs / costs[0], steps / steps[0])
+
+
+def test_adaptive_budget_depends_on_how_busy_the_picture_is() -> None:
+    flat = JpegImage.from_bytes(jpeg_bytes(Image.new("RGB", (320, 160), "grey")))
+    busy = JpegImage.from_bytes(jpeg_bytes(scene(320, 160)))
+
+    assert AdaptiveCarrier(flat).budget == 0
+    assert 0 < AdaptiveCarrier(half_flat()).budget < AdaptiveCarrier(busy).budget
+
+
+def test_other_carriers_allow_every_slot_at_the_same_price() -> None:
+    carrier = JstegCarrier(JpegImage.from_bytes(jpeg_bytes(scene())))
+
+    assert carrier.budget == carrier.n_slots
+    assert carrier.costs(np.arange(5)).tolist() == [1, 1, 1, 1, 1]
 
 
 # QIM: coefficients pushed into even or odd multiples of a wide step.

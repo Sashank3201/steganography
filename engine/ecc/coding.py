@@ -6,6 +6,7 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from engine.ecc import trellis
 from engine.ecc.reed_solomon import MAX_CODEWORD, correct, parity_bytes
 from engine.payload import bits_to_bytes, bytes_to_bits
 
@@ -28,8 +29,10 @@ class Coding(Protocol):
     def largest(self, free: int) -> int:
         """Return the most bytes that can be stored in this many slots."""
 
-    def encode(self, data: bytes, count: int) -> NDArray[np.uint8]:
-        """Return the bits to put in `count` slots."""
+    def encode(
+        self, data: bytes, current: NDArray[Any], costs: NDArray[np.float32]
+    ) -> NDArray[np.uint8]:
+        """Return the bits to put in the slots, given what they hold and what changes cost."""
 
     def decode(self, values: NDArray[Any], size: int) -> bytes:
         """Recover `size` bytes, or raise UncorrectableError."""
@@ -44,11 +47,34 @@ class PlainCoding:
     def largest(self, free: int) -> int:
         return free // 8
 
-    def encode(self, data: bytes, count: int) -> NDArray[np.uint8]:
+    def encode(
+        self, data: bytes, current: NDArray[Any], costs: NDArray[np.float32]
+    ) -> NDArray[np.uint8]:
         return bytes_to_bits(data)
 
     def decode(self, values: NDArray[Any], size: int) -> bytes:
         return bits_to_bytes(values)
+
+
+class SyndromeCoding:
+    """Many slots per bit, of which the sender changes as few and as harmless ones as possible.
+
+    Like PlainCoding, this needs an image that reaches the receiver unchanged.
+    """
+
+    def slots_for(self, size: int, free: int) -> int:
+        return trellis.slots_for(8 * size, free)
+
+    def largest(self, free: int) -> int:
+        return free // 16  # With fewer than two slots per bit, there would be nothing to choose.
+
+    def encode(
+        self, data: bytes, current: NDArray[Any], costs: NDArray[np.float32]
+    ) -> NDArray[np.uint8]:
+        return trellis.hide(current, costs, bytes_to_bits(data))
+
+    def decode(self, values: NDArray[Any], size: int) -> bytes:
+        return bits_to_bytes(trellis.reveal(values, 8 * size))
 
 
 class RobustCoding:
@@ -66,9 +92,11 @@ class RobustCoding:
         full_codewords, rest = divmod(free // (8 * MIN_REPEATS), MAX_CODEWORD)
         return full_codewords * _DATA_PER_CODEWORD + max(0, rest - PARITY)
 
-    def encode(self, data: bytes, count: int) -> NDArray[np.uint8]:
+    def encode(
+        self, data: bytes, current: NDArray[Any], costs: NDArray[np.float32]
+    ) -> NDArray[np.uint8]:
         one_copy = bytes_to_bits(_protect(data))
-        return np.tile(one_copy, count // len(one_copy))
+        return np.tile(one_copy, len(current) // len(one_copy))
 
     def decode(self, values: NDArray[Any], size: int) -> bytes:
         # Averaging lets a few clear copies outvote several doubtful ones.

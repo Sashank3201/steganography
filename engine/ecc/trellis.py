@@ -32,7 +32,7 @@ _COLUMNS = np.array([
 # fmt: on
 
 _STATES = np.arange(1 << ROWS)
-_SEGMENTS_AT_ONCE = 256  # Limits memory; has no influence on the result.
+_SEGMENTS_AT_ONCE = 64  # Limits memory; has no influence on the result.
 
 
 def _layout(count: int) -> tuple[int, int]:
@@ -112,17 +112,19 @@ def _cheapest_path(
     # Bit k of a state says what message bit number (current + k) would be so far.
     totals = np.full((segments, len(_STATES)), np.inf, dtype=np.float32)
     totals[:, 0] = 0
-    unreachable = np.full((segments, len(_STATES) // 2), np.inf, dtype=np.float32)
     took_one = np.empty((slots, segments, len(_STATES) // 8), dtype=np.uint8)
+    # This loop runs once per slot, so it reuses its arrays: nearly three times as fast.
+    with_zero, with_one = np.empty_like(totals), np.empty_like(totals)
     for bit in range(length):
         for slot, column in enumerate(columns(bit), start=bit * width):
-            with_zero = totals + price_of_zero[:, slot]
-            with_one = totals[:, _STATES ^ column] + price_of_one[:, slot]
+            np.add(totals, price_of_zero[:, slot], out=with_zero)
+            np.take(totals, _STATES ^ column, axis=1, out=with_one, mode="clip")
+            with_one += price_of_one[:, slot]
             took_one[slot] = np.packbits(with_one < with_zero, axis=1)
-            totals = np.minimum(with_one, with_zero)
+            np.minimum(with_one, with_zero, out=totals)
         # This message bit is final now. Keep the states that have it right, and move on.
-        right = totals.reshape(segments, -1, 2)[each, :, message[:, bit]]
-        totals = np.concatenate([right, unreachable], axis=1)
+        totals[:, : len(_STATES) // 2] = totals.reshape(segments, -1, 2)[each, :, message[:, bit]]
+        totals[:, len(_STATES) // 2 :] = np.inf
 
     result = np.empty_like(values)
     state = np.zeros(segments, dtype=np.int64)

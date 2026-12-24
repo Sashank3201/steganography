@@ -62,8 +62,8 @@ def embed(
     mode: Annotated[
         Mode,
         typer.Option(
-            help="secret holds more and is harder to detect; "
-            "robust survives JPEG recompression and needs a JPEG image."
+            help="secret is hard to detect; robust survives JPEG recompression; "
+            "plain holds the most but is easy to detect. The last two need a JPEG image."
         ),
     ] = Mode.SECRET,
     force: Force = False,

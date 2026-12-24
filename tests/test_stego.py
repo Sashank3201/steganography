@@ -74,11 +74,24 @@ def test_robust_message_survives_several_generations() -> None:
     assert extract(copy, PASSWORD) == MESSAGE
 
 
-def test_secret_message_does_not_survive_recompression() -> None:
-    stego = embed(jpeg_bytes(scene()), MESSAGE, PASSWORD, Mode.SECRET)
+@pytest.mark.parametrize("mode", [Mode.SECRET, Mode.PLAIN])
+def test_other_messages_do_not_survive_recompression(mode: Mode) -> None:
+    stego = embed(jpeg_bytes(scene()), MESSAGE, PASSWORD, mode)
 
     with pytest.raises(NoMessageError):
         extract(recompress(stego, 75), PASSWORD)
+
+
+def test_secret_message_stays_out_of_empty_areas() -> None:
+    picture = scene(480, 320)
+    picture.paste((90, 120, 160), (0, 0, 240, 320))  # Half of it is even sky.
+    cover = jpeg_bytes(picture)
+    message = b"x" * capacity(cover)[Mode.SECRET]
+
+    changed = pixels_of(cover) != pixels_of(embed(cover, message, PASSWORD, Mode.SECRET))
+
+    assert changed[:, 256:].any()
+    assert not changed[:, :232].any()
 
 
 def test_image_that_cannot_keep_the_promise_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -114,10 +127,11 @@ def test_tiny_image_has_no_capacity(mode: Mode) -> None:
         embed(cover, b"", PASSWORD, mode)
 
 
-def test_robust_mode_needs_a_jpeg() -> None:
+@pytest.mark.parametrize("mode", [Mode.ROBUST, Mode.PLAIN])
+def test_some_modes_need_a_jpeg(mode: Mode) -> None:
     assert list(capacity(noise_png())) == [Mode.SECRET]
-    with pytest.raises(CarrierError, match="needs a JPEG"):
-        embed(noise_png(), MESSAGE, PASSWORD, Mode.ROBUST)
+    with pytest.raises(CarrierError, match=f"{mode.capitalize()} mode needs a JPEG"):
+        embed(noise_png(), MESSAGE, PASSWORD, mode)
 
 
 def test_robust_message_with_a_ruined_body_is_reported_as_damaged() -> None:

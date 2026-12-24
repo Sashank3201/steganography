@@ -109,7 +109,9 @@ def test_capacity_lists_every_mode_the_image_can_use(cover: Path, tmp_path: Path
 
     assert run("capacity", cover).stdout == f"secret: {png_size[Mode.SECRET]} bytes\n"
     assert run("capacity", photo).stdout == (
-        f"secret: {jpeg_sizes[Mode.SECRET]} bytes\nrobust: {jpeg_sizes[Mode.ROBUST]} bytes\n"
+        f"secret: {jpeg_sizes[Mode.SECRET]} bytes\n"
+        f"robust: {jpeg_sizes[Mode.ROBUST]} bytes\n"
+        f"plain: {jpeg_sizes[Mode.PLAIN]} bytes\n"
     )
 
 
