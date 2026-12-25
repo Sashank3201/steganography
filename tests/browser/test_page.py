@@ -58,6 +58,19 @@ def test_a_stranger_gets_strict_rules_for_the_browser(browser: Browser) -> None:
     assert headers["referrer-policy"] == "no-referrer"
 
 
+def test_a_stranger_loads_the_program_only_once(browser: Browser, has_server: bool) -> None:
+    if has_server:
+        pytest.skip("With a server, there is no program to load.")
+    context = browser.new_context(base_url=PAGE)
+    folder = re.search(r'FOLDER = "(.+?)"', context.request.get("/worker.js").text())
+    assert folder
+    response = context.request.head(f"/{folder[1]}/engine.zip")
+    context.close()
+
+    assert response.ok
+    assert "immutable" in response.headers["cache-control"]
+
+
 def test_a_damaged_copy_is_still_recognised(page: Page) -> None:
     hand_out(page)
     page.get_by_label("Maria, board").uncheck()

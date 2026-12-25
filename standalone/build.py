@@ -65,6 +65,9 @@ HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 
+# For the folder with the program. Its name changes with its content, so it never gets old.
+KEEP_FOREVER = {"Cache-Control": "public, max-age=31536000, immutable"}
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build the page that works without a server.")
@@ -94,7 +97,6 @@ def build(folder: Path, address: str) -> None:
     shutil.copy(HERE / "api.js", folder)
 
     program = python_with_packages() | {"engine.zip": our_code()}
-    # The name changes with the content, so browsers can keep these files for as long as they like.
     contents = b"".join(name.encode() + content for name, content in sorted(program.items()))
     name = f"python-{hashlib.sha256(contents).hexdigest()[:12]}"
     (folder / name).mkdir()
@@ -170,11 +172,10 @@ def replace(path: Path, old: str, new: str) -> None:
 
 
 def vercel_settings() -> dict[str, object]:
-    forever = {"Cache-Control": "public, max-age=31536000, immutable"}
     return {
         "version": 3,
         "routes": [
-            {"src": "/python-.*", "headers": forever, "continue": True},
+            {"src": "/python-.*", "headers": KEEP_FOREVER, "continue": True},
             {"src": "/.*", "headers": HEADERS, "continue": True},
             {"handle": "filesystem"},
         ],
@@ -187,7 +188,8 @@ class _Handler(SimpleHTTPRequestHandler):
         return types.get(Path(path).suffix) or super().guess_type(path)
 
     def end_headers(self) -> None:
-        for name, value in HEADERS.items():
+        more = KEEP_FOREVER if self.path.startswith("/python-") else {}
+        for name, value in {**HEADERS, **more}.items():
             self.send_header(name, value)
         super().end_headers()
 
