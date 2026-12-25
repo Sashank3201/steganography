@@ -6,7 +6,10 @@ Built from scratch in Python, together with the detector that attacks it.
 ![Somebody leaks a page, crops, shrinks, compresses, turns and blackens it, and is still found](docs/images/demo.gif)
 
 Five people get the same confidential page. Every copy carries an invisible mark of its own. One leaks, and the service
-finds out whose copy it was, even after all of this. [Try it on your own computer](#quick-start).
+finds out whose copy it was, even after all of this.
+
+**[Try it now: who-leaked.vercel.app](https://who-leaked.vercel.app)** · No sign-up, and your pictures never leave your
+browser. Or [start the complete system on your own computer](#quick-start).
 
 ## How it is built
 
@@ -26,6 +29,10 @@ flowchart LR
 The API checks requests, stores files and queues jobs. Workers do everything that takes time, without access to the
 internet and without any rights on their machine, because the images they open come from strangers.
 [docs/service.md](docs/service.md) follows a request through the system and explains the decisions behind it.
+
+**The live demo needs none of this.** It runs the same engine in the visitor's browser, because Python also exists as
+[WebAssembly](https://pyodide.org), and only one file of the page is exchanged for it. So it costs nothing, and pictures
+stay where they are. Accounts, the API and marking JPEG files directly are only part of the complete system.
 
 ## What it can do, measured
 
@@ -64,8 +71,8 @@ quality 95 to 50, and from 99 of them at quality 40, where more than a tenth of 
 
 ## In production
 
-Every push that passes all tests goes live by itself. [docs/operations.md](docs/operations.md) shows how to set up a
-server in three steps. All of this was rehearsed and measured:
+On a server, every push that passes all tests goes live by itself. [docs/operations.md](docs/operations.md) shows how to
+set one up in three steps. All of this was rehearsed and measured:
 
 - **Releases interrupt nobody.** Four versions were released in a row while eight visitors used the site without a
   pause. All 13,001 requests were answered. A broken version never gets a visitor: the old one simply stays.
@@ -86,7 +93,13 @@ python3 deploy/create_env.py
 docker compose up --build --detach --wait
 ```
 
-The command line works without Docker, with [uv](https://docs.astral.sh/uv/) alone:
+The page of the live demo needs nothing but Python. This starts it at <http://localhost:9000>:
+
+```bash
+python3 standalone/build.py --serve
+```
+
+The command line needs [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv run steg embed photo.jpg stego.jpg --message "Meet at the usual place, 9pm" --mode robust

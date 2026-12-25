@@ -45,5 +45,6 @@ GitHub runs all of them on every push, together with Bandit, Semgrep, pip-audit 
 - **To change a table**, edit `service/db/models.py`, then run
   `uv run --extra service alembic revision --autogenerate -m "what changed"`. A test compares the two. The version
   before has to keep working on the new tables, see [operations.md](operations.md#what-happens-during-a-release).
-- **Everything from others is pinned by its fingerprint.** Dependabot suggests updates once a month.
+- **Everything from others is pinned by its fingerprint.** Dependabot suggests updates once a month. Only Pyodide has to be
+  updated by hand, with two lines at the top of `standalone/build.py`.
 - **A crash that fuzzing finds** is saved as a file. Move it to `tests/fuzz/regressions`, and it becomes a test.

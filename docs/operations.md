@@ -8,7 +8,7 @@ Only one thing could not be tried without a real domain name: getting a real cer
 
 You need a **virtual server**, also called VPS, VM or Droplet: a small computer in a data centre that is always on and
 that belongs to you alone. Normal web hosting, or a service such as Vercel, is not enough, because this project consists
-of eleven programs that run all the time.
+of eleven programs that run all the time. [Without a server](#without-a-server), there is a smaller version.
 
 | | Good | At least | Why |
 | --- | --- | --- | --- |
@@ -165,3 +165,18 @@ All of them go into `/opt/steg/deploy/.env`. `docker compose up --detach` applie
 | `MASTER_KEY` | Protects the secret keys of all campaigns, and all logins. Without it, no leak can be traced. |
 | `…_PASSWORD` | Passwords between the parts of the service. Nobody ever has to type them, except for Grafana's. |
 | `BACKUP_…`, `ALERT_WEBHOOK` | See above. |
+
+## Without a server
+
+The page also exists in a version that does everything in the visitor's browser. That is what
+<https://who-leaked.vercel.app> shows. It has no accounts, no API and no dashboard, and it turns JPEG files into PNG. But
+it costs nothing, nobody can overload it, and nobody has to look after it.
+
+`python3 standalone/build.py` writes it to `standalone/dist`: plain files, which any web host can serve. Vercel gets
+them in a form of its own, together with the security headers. The project there contains only one small file,
+[vercel.sh](../standalone/vercel.sh), which fetches this repository and builds the page.
+
+- **To publish a new version,** open the project in Vercel, choose the latest deployment, and press "Redeploy".
+- **The free plan** includes [100 GB of traffic per month](https://vercel.com/docs/plans/hobby), for all projects
+  together. A visitor loads up to 30 MB, once, so this is enough for more than 3,000 new visitors.
+- **Every Monday,** GitHub [visits the page](../.github/workflows/demo.yml) in three browsers and traces a leak.

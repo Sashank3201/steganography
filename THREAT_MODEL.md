@@ -148,6 +148,23 @@ They know how marks work, but not the campaign's key.
 | Listening to the connection | HTTPS with certificates that renew themselves. Browsers remember to use it, and TLS older than 1.2 is refused | Tried from outside |
 | Losing or repeating work when something fails | Jobs are saved before they are queued, and only one worker can start each | Killed workers, stopped Redis and restarted everything while jobs were running |
 
+## The page without a server
+
+The [live demo](https://who-leaked.vercel.app) does everything in the visitor's browser.
+
+| Threat | Defence | How it was checked |
+| --- | --- | --- |
+| Somebody else sees the pictures, names, passwords or messages | They never leave the browser. It may only contact the page's own address, and only gets files from there | Tests in three browsers fail as soon as the page sends anything or contacts anybody else |
+| A library with a back door, or one that was exchanged on the way | All of them are checked against their fingerprints while the page is built. After that, they come from the page's own address | An altered file stops the build |
+| Hostile pictures | The browser locks every page in, and the program has the same limits and checks as on the server. Whatever happens stays in the page of the visitor who chose the picture | Tests with damaged and huge files. The fuzzing above covers the same engine, but newer versions of its libraries |
+
+**What does not hold:**
+
+- **You have to trust whoever hosts the page.** They could exchange the program for one that sends your pictures away.
+  For real secrets, build the page yourself or use the command line.
+- **The browser remembers the last original and its key,** so that a leak can be traced later. Whoever uses the same
+  browser can find them. Deleting the data of the page removes them.
+
 ## The server and the way to it
 
 | Threat | Defence | How it was checked |
