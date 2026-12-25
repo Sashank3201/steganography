@@ -21,6 +21,7 @@ service = [ # The web API and its background workers.
     "celery[redis]>=5.6",
     "email-validator>=2.3",
     "fastapi>=0.168",
+    "prometheus-client>=0.23",
     "psycopg[binary]>=3.3",
     "pydantic-settings>=2.13",
     "pyjwt>=2.11",
@@ -53,6 +54,14 @@ bench = [ # Training, measuring and drawing for the benchmarks.
     "threadpoolctl>=3.6",
 ]
 
+fuzz = [
+    "atheris>=3.1",
+]
+security = [
+    "bandit>=1.9",
+    "pip-audit>=2.10",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -76,7 +85,7 @@ untyped_calls_exclude = ["skimage"]
 packages = ["engine", "cli", "service", "benchmarks", "tests"]
 
 [[tool.mypy.overrides]] # These libraries ship without type information.
-module = ["jpeglib", "reedsolo", "skimage.*", "sklearn.*", "threadpoolctl"]
+module = ["atheris", "jpeglib", "reedsolo", "skimage.*", "sklearn.*", "threadpoolctl"]
 ignore_missing_imports = true
 
 [tool.alembic]

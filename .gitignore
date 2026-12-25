@@ -9,3 +9,5 @@ dist/
 .ruff_cache/
 .env
 benchmarks/.cache/
+tests/fuzz/.corpus/
+tests/fuzz/.found/

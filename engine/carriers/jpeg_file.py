@@ -189,7 +189,16 @@ def _check_frame(segment: bytes) -> None:
         raise CarrierError(_DAMAGED) from None
     if precision != 8 or components not in (1, 3):
         raise CarrierError("Only 8-bit greyscale and colour JPEGs are supported, not CMYK.")
-    if width == 0 or height == 0:
+    # Three bytes for each component: its number, how finely it is sampled, and its steps.
+    numbers, samplings, tables = (segment[start::3] for start in (10, 11, 12))
+    if (
+        width == 0
+        or height == 0
+        or len(segment) != 10 + 3 * components
+        or len(set(numbers)) != components
+        or not all(1 <= size <= 4 for sampling in samplings for size in divmod(sampling, 16))
+        or max(tables) > 3
+    ):
         raise CarrierError(_DAMAGED)
     check_size(width, height)
 

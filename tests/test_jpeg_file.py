@@ -11,7 +11,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from PIL import Image
 
-from engine.carriers.jpeg_file import JpegImage
+from engine.carriers.jpeg_file import JpegImage, check_jpeg
 from engine.errors import CarrierError
 from tests.images import noise_png
 from tests.jpegs import jpeg_bytes, pixels_of, scene
@@ -252,3 +252,31 @@ def test_corrupted_file_never_crashes(
         JpegImage.from_bytes(data).to_bytes()
     except CarrierError:
         return
+
+
+@pytest.mark.parametrize(
+    ("offset", "value"),
+    [
+        (14, b"\x4a"),  # The last component asks for quantization table 74. There are only four.
+        (8, b"\x04"),
+        (7, b"\x00"),  # The first component has no samples at all.
+        (7, b"\x51"),  # Five samples in a row are more than the format allows.
+        (10, b"\x15"),
+        (9, b"\x01"),  # Two components with the same number.
+        (-1, b"\x14"),  # The header claims to be longer than its three components.
+    ],
+)
+def test_impossible_frame_headers_are_refused(offset: int, value: bytes) -> None:
+    """The C library has to be protected from them, so they are refused before it sees them."""
+    jpeg = jpeg_bytes(scene(40, 24))
+    check_jpeg(jpeg)
+
+    with pytest.raises(CarrierError):
+        check_jpeg(with_frame(jpeg, offset, value))
+
+
+def test_a_missing_quantization_table_is_refused() -> None:
+    jpeg = jpeg_bytes(scene(40, 24))
+
+    with pytest.raises(CarrierError):
+        JpegImage.from_bytes(with_frame(jpeg, 11, b"\x03"))  # Allowed, but there is no table 3.
