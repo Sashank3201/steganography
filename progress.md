@@ -523,6 +523,7 @@ sends a message to a phone if one of them breaks for more than a moment.
 | One person could have used up the space of all guests for a whole day | My own load tests did exactly that | At most 40 guests per day from one address |
 | Jobs of deleted campaigns vanished from the statistics | Comparing the numbers with what had really happened | Jobs stay, without their results |
 | My own rule for the security scanner also complained about harmless code | Planting mistakes on purpose and counting | A narrower rule: three planted mistakes, three found, no false alarm |
+| Every release left almost a gigabyte on the server for a week. Ten pushes a day would have filled a small disk | Working out how big the disk has to be | Only the last two versions stay, and the test of the releases counts them |
 | Changing how passwords are hashed for the fuzzer broke nine other tests | Running everything together | The change only happens while fuzzing |
 
 Not every guess was right. When the API ran out of memory, I first blamed waiting connections, then errors that hold on
