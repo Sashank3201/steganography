@@ -26,7 +26,7 @@ $ uv run ruff check && uv run mypy
 
 | What | How to run it |
 | --- | --- |
-| The page in a real browser | Start the system with `docker compose up --build --detach --wait`, then `PAGE=http://localhost:8000 uv run pytest tests/browser` |
+| The page in a real browser | Start the system with `docker compose up --build --detach --wait`, then `PAGE=http://localhost:8000 uv run pytest tests/browser`. For Firefox or Safari's engine, run `uv run playwright install firefox webkit` and add `ENGINE=firefox` or `ENGINE=webkit` |
 | Releases, a rollback and a disaster | `docker compose build`, then `REHEARSE=1 uv run pytest tests/server`. Needs the ports 80 and 443 |
 | Fuzzing | `uv run python -m tests.fuzz`, or `python -m tests.fuzz jpeg --seconds 600` for a single target |
 | Alerts | `promtool test rules alerts.test.yaml` in `deploy/monitoring` |

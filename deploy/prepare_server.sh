@@ -56,6 +56,10 @@ fi
 usermod --append --groups docker deploy
 chown --recursive deploy:deploy "$home"
 sudo -u deploy python3 create_env.py
+if (($(awk '/MemTotal/ {print $2}' /proc/meminfo) < 7000000)) && ! grep -q "^WORKERS=" .env; then
+  # Two of the largest images at the same time would need more memory than a small server has.
+  printf 'WORKERS=1\nWORKER_MEMORY=2g\n' >> .env
+fi
 for line in "SITE=$site" "COMPOSE_FILE=compose.yaml:compose.prod.yaml"; do
   if grep -q "^${line%%=*}=" .env; then
     sed -i "s|^${line%%=*}=.*|$line|" .env

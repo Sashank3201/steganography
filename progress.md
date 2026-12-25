@@ -547,4 +547,5 @@ memory for later.
 - The live demo is not online yet.
 - There is only one server. If it fails, the service is gone until the backup is restored.
 - Deleted data stays in encrypted backups for up to eight days.
-- Safari and Firefox were not tested, only Chrome.
+- The page is tested in Chrome, Firefox and the engine of Safari, but not on a real phone.
+- The server was rehearsed on an Ubuntu system in a container, not on a rented one. A real certificate could not be tried.

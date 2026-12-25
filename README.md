@@ -6,7 +6,7 @@ Built from scratch in Python, together with the detector that attacks it.
 ![Somebody leaks a page, crops, shrinks, compresses, turns and blackens it, and is still found](docs/images/demo.gif)
 
 Five people get the same confidential page. Every copy carries an invisible mark of its own. One leaks, and the service
-finds out whose copy it was, even after all of this. [Try it on your own computer](#quick-start), it takes one command.
+finds out whose copy it was, even after all of this. [Try it on your own computer](#quick-start).
 
 ## How it is built
 
@@ -81,6 +81,7 @@ server in three steps. All of this was rehearsed and measured:
 You need [Docker](https://docs.docker.com/get-started/get-docker/). This starts the page at <http://localhost:8000>:
 
 ```bash
+git clone https://github.com/sashank3201/steganography && cd steganography
 python3 deploy/create_env.py
 docker compose up --build --detach --wait
 ```

@@ -1,12 +1,13 @@
 # Running it on a server
 
-How to put the service on the internet, and how to look after it. Everything here was rehearsed on a fresh
-Ubuntu 24.04 server, and [a test](../tests/server/test_server.py) repeats the releases, the rollback and the
-restore on every push.
+How to put the service on the internet, and how to look after it. All of it was rehearsed on a fresh Ubuntu 24.04
+system, and [a test](../tests/server/test_server.py) repeats the releases, the rollback and the restore on every push.
+Only one thing could not be tried without a real domain name: getting a real certificate for it.
 
 ## Set it up
 
-You need a server with Ubuntu 24.04, 2 processor cores and 4 GB of memory, and a domain name. Any provider will do.
+You need a domain name and a server with Ubuntu 24.04, 2 processor cores and at least 4 GB of memory. Any provider will
+do. With less than 8 GB, the script below lets only one job run at a time, because the largest images need up to 1.7 GB.
 
 1. **Point the name to the server.** Where you bought the domain, add an `A` record with the address of the server.
    Leave out the `AAAA` record: the service only answers on IPv4, because Docker would hide the addresses of IPv6
@@ -142,7 +143,7 @@ All of them go into `/opt/steg/deploy/.env`. `docker compose up --detach` applie
 | Name | Meaning |
 | --- | --- |
 | `SITE` | The name of the website. Caddy gets a certificate for it by itself. |
-| `WORKERS`, `WORKER_MEMORY` | How many jobs run at the same time, and how much memory they may use (2 and 4g). |
+| `WORKERS`, `WORKER_MEMORY` | How many jobs run at the same time, and how much memory they may use (2 and 4g, or 1 and 2g on a small server). |
 | `MASTER_KEY` | Protects the secret keys of all campaigns, and all logins. Without it, no leak can be traced. |
 | `…_PASSWORD` | Passwords between the parts of the service. Nobody ever has to type them, except for Grafana's. |
 | `BACKUP_…`, `ALERT_WEBHOOK` | See above. |
