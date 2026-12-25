@@ -35,35 +35,25 @@ class PngCarrier(Carrier):
     @classmethod
     def from_bytes(cls, data: bytes) -> Self:
         """Decode a PNG from an untrusted source, or raise CarrierError."""
-        with warnings.catch_warnings():
-            # Pillow warns about odd files; anything that matters is raised as an error below.
-            warnings.simplefilter("ignore")
-            try:
-                with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
-                    _check_supported(image, data)
-                    image.load()
-                    pixels = np.asarray(_with_plain_channels(image))
-                    metadata = {k: image.info[k] for k in _KEPT_METADATA if k in image.info}
-            except CarrierError:
-                raise
-            except Image.DecompressionBombError:
-                raise CarrierError(TOO_LARGE) from None
-            except Exception as error:
-                # Malformed files make Pillow raise almost anything, even AssertionError.
-                raise CarrierError("This PNG is damaged and cannot be read.") from error
-        return cls(np.atleast_3d(pixels), metadata)
+        image = open_png(data)
+        metadata = {k: image.info[k] for k in _KEPT_METADATA if k in image.info}
+        return cls(np.atleast_3d(np.asarray(image)), metadata)
 
     @property
     def pixels(self) -> NDArray[np.uint8]:
         """The colour values as height x width x colours, without transparency."""
         return self._values.reshape(self._shape)[:, :, : self._colours]
 
-    def to_bytes(self) -> bytes:
-        """Encode as PNG, which is lossless, so every hidden bit survives."""
+    def to_bytes(self, compression: int = 6) -> bytes:
+        """Encode as PNG, which is lossless, so every hidden bit survives.
+
+        Most programs use 6, so files with a hidden message should not stand out by using another
+        one. But 3 is several times faster and hardly makes the files larger.
+        """
         pixels = self._values.reshape(self._shape)
         image = Image.fromarray(pixels[:, :, 0] if self._channels == 1 else pixels)
         buffer = io.BytesIO()
-        image.save(buffer, "PNG", **self._metadata)
+        image.save(buffer, "PNG", compress_level=compression, **self._metadata)
         return buffer.getvalue()
 
     def read(self, slots: NDArray[np.int64]) -> NDArray[np.uint8]:
@@ -77,6 +67,28 @@ class PngCarrier(Carrier):
 
     def _offsets(self, slots: NDArray[np.int64]) -> NDArray[np.int64]:
         return slots // self._colours * self._channels + slots % self._colours
+
+
+def open_png(data: bytes) -> Image.Image:
+    """Decode a PNG from an untrusted source, or raise CarrierError.
+
+    The result has one or three colours, and perhaps transparency, with 8 bits each.
+    """
+    with warnings.catch_warnings():
+        # Pillow warns about odd files; anything that matters is raised as an error below.
+        warnings.simplefilter("ignore")
+        try:
+            with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
+                _check_supported(image, data)
+                image.load()
+                return _with_plain_channels(image)
+        except CarrierError:
+            raise
+        except Image.DecompressionBombError:
+            raise CarrierError(TOO_LARGE) from None
+        except Exception as error:
+            # Malformed files make Pillow raise almost anything, even AssertionError.
+            raise CarrierError("This PNG is damaged and cannot be read.") from error
 
 
 def _check_supported(image: Image.Image, data: bytes) -> None:

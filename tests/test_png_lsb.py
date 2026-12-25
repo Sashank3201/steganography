@@ -176,6 +176,13 @@ def test_colour_profile_resolution_and_exif_are_kept() -> None:
         assert stego.getexif()[0x0112] == 6
 
 
+def test_files_do_not_stand_out_by_their_compression() -> None:
+    """The first two bytes of the pixels tell how hard a program tried. Nearly all use this."""
+    png = embed(noise_png(64, 64), b"Hello", PASSWORD, Mode.SECRET)
+
+    assert next(content for kind, content in png_chunks(png) if kind == b"IDAT")[:2] == b"\x78\x9c"
+
+
 @pytest.mark.parametrize("transparent", [False, True])
 def test_palette_image_keeps_its_look(transparent: bool) -> None:
     with Image.open(io.BytesIO(noise_png())) as image:

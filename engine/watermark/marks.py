@@ -83,7 +83,7 @@ class _PngCanvas:
         rows, columns = pattern.shape
         after = self._before[:rows, :columns] + pattern[:, :, None]
         self._image.pixels[:rows, :columns] = np.clip(after, 0, 255, out=after)
-        return self._image.to_bytes()
+        return self._image.to_bytes(compression=3)
 
 
 class Original:
