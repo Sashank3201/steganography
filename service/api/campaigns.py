@@ -57,6 +57,7 @@ router = APIRouter(prefix="/v1/campaigns", tags=["Leak tracing"], responses=ERRO
 
 # Pixels times recipients. A worker needs a few minutes for this much.
 _MOST_WORK = 2_000_000_000
+_MOST_WORK_FOR_GUESTS = 100_000_000
 
 
 @router.post("", status_code=202)
@@ -71,7 +72,8 @@ def create_campaign(
         file = owned(session, File, body.file_id, account)
     if file.mime_type not in files.CARRIERS:
         raise ServiceError(422, "unsuitable_image", "Only JPEG and PNG images can be marked.")
-    if file.width * file.height * len(body.recipients) > _MOST_WORK:
+    most_work = _MOST_WORK_FOR_GUESTS if account.is_guest else _MOST_WORK
+    if file.width * file.height * len(body.recipients) > most_work:
         message = "This image is too large for so many recipients. Shrink it, or split the list."
         raise ServiceError(422, "too_much_work", message)
     # Tracing will need the original for as long as the campaign exists, so it gets one of its own.

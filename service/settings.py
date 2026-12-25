@@ -30,8 +30,11 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 25_000_000
     max_account_bytes: int = 2_000_000_000
     """How much one account may store at the same time."""
+    max_guest_bytes: int = 100_000_000
+    max_bytes_of_all_guests: int = 5_000_000_000
     max_active_jobs: int = 20
     """How many unfinished jobs one account may have."""
+    max_guest_jobs: int = 5
 
     file_lifetime: timedelta = timedelta(hours=24)
     copy_lifetime: timedelta = timedelta(days=7)
@@ -39,6 +42,8 @@ class Settings(BaseSettings):
     message_lifetime: timedelta = timedelta(minutes=15)
     """How long an extracted message can be picked up."""
     token_lifetime: timedelta = timedelta(minutes=30)
+    guest_lifetime: timedelta = timedelta(days=1)
+    """When a guest's account is deleted, together with everything in it."""
 
     @field_validator("master_key")
     @classmethod

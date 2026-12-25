@@ -58,6 +58,10 @@ def trace_leak(backend: Backend, job: Job) -> dict[str, Any]:
             max(best.false_match_probability, _SMALLEST_PROBABILITY) if best else None
         ),
         "visible": _share(result.visible),
+        "scores": [
+            {"recipient": recipients[score.mark_id].label, "score": _share(score.strength)}
+            for score in result.scores
+        ],
     }
     with backend.sessions.begin() as session:
         suspect = session.get(File, job.input_file_id)

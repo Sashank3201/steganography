@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, select, update
 
 from engine.pictures import describe
 from service.backend import Backend
-from service.db.models import File
+from service.db.models import File, User
 from service.errors import ServiceError
 
 MIME_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
@@ -45,7 +45,10 @@ def add(backend: Backend, owner_id: UUID, content: bytes, lifetime: timedelta | 
     )
     with backend.sessions.begin() as session:
         used = session.scalar(select(func.sum(File.size_bytes)).where(File.owner_id == owner_id))
-        if (used or 0) + len(content) > backend.settings.max_account_bytes:
+        is_guest = session.scalar(select(User.expires_at.is_not(None)).where(User.id == owner_id))
+        settings = backend.settings
+        limit = settings.max_guest_bytes if is_guest else settings.max_account_bytes
+        if (used or 0) + len(content) > limit:
             raise ServiceError(
                 409, "storage_full", "Your storage is full. Delete some files first."
             )

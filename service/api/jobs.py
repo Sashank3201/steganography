@@ -60,7 +60,8 @@ def add(
             Job.owner_id == account.id, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING])
         )
     )
-    if (active or 0) >= backend.settings.max_active_jobs:
+    settings = backend.settings
+    if (active or 0) >= (settings.max_guest_jobs if account.is_guest else settings.max_active_jobs):
         message = "You have too many unfinished jobs. Wait until some of them are done."
         raise ServiceError(429, "too_many_jobs", message, headers={"Retry-After": "10"})
     job.request_id = logs.request_id.get()

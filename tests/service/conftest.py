@@ -1,6 +1,6 @@
 """The service is tested with a real database, queue and file storage.
 
-Start them with: docker compose -f deploy/compose.dev.yml up -d --wait
+Start them with: docker compose -f deploy/compose.dev.yaml up -d --wait
 """
 
 import base64

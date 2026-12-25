@@ -81,6 +81,8 @@ def random_signs(key: bytes, mark_id: int, count: int) -> NDArray[np.int8]:
     own_key = HKDFExpand(
         hashes.SHA256(), KEY_SIZE, b"steg/v1/mark" + mark_id.to_bytes(MARK_ID_SIZE)
     ).derive(key)
+    # A source of random numbers, not encryption, so there is nothing to authenticate.
+    # nosemgrep: crypto-mode-without-authentication
     keystream = Cipher(algorithms.AES256(own_key), modes.CTR(bytes(16))).encryptor()
     coins = np.frombuffer(keystream.update(bytes(count // 8 + 1)), dtype=np.uint8)
     return 2 * np.unpackbits(coins, count=count).astype(np.int8) - 1
@@ -123,6 +125,8 @@ class SlotPicker:
 
     def _draw(self, key: bytes, count: int) -> NDArray[np.bool_]:
         """Mark `count` distinct unused slots, taking keystream values in order."""
+        # Again a source of random numbers.
+        # nosemgrep: crypto-mode-without-authentication
         keystream = Cipher(algorithms.AES256(key), modes.CTR(bytes(16))).encryptor()
         # Values above the last full multiple of n_slots would favour low-numbered slots.
         highest_fair_value = np.uint64(2**64 - 2**64 % self._n_slots - 1)

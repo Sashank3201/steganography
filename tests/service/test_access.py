@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from tests.jpegs import jpeg_bytes, scene
 from tests.service.conftest import error_of
 
-OPEN_TO_EVERYBODY = {"/v1/auth/register", "/v1/auth/login", "/healthz"}
+OPEN_TO_EVERYBODY = {"/v1/auth/register", "/v1/auth/login", "/v1/auth/guest", "/healthz"}
 
 
 def endpoints(client: TestClient) -> Iterator[tuple[str, str]]:

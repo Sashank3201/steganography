@@ -5,9 +5,9 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select
 
-from service import files, queue
+from service import accounts, files, queue
 from service.backend import Backend
-from service.db.models import File, IdempotencyKey, Job, JobStatus
+from service.db.models import File, IdempotencyKey, Job, JobStatus, User
 from service.errors import ServiceError
 from service.worker.run import fail
 
@@ -22,6 +22,7 @@ _REMEMBER_JOBS = timedelta(days=30)
 def look_after(backend: Backend) -> None:
     now = datetime.now(UTC)
     delete_expired_files(backend, now)
+    delete_expired_guests(backend, now)
     give_up_on_stuck_jobs(backend, now)
     send_lost_jobs_again(backend, now)
     with backend.sessions.begin() as session:
@@ -37,6 +38,15 @@ def delete_expired_files(backend: Backend, now: datetime) -> None:
     files.remove(backend, expired)
     if expired:
         _log.info("Deleted %d expired files", len(expired))
+
+
+def delete_expired_guests(backend: Backend, now: datetime) -> None:
+    with backend.sessions.begin() as session:
+        expired = session.scalars(select(User.id).where(User.expires_at < now).limit(_BATCH)).all()
+    for user_id in expired:
+        accounts.remove(backend, user_id)
+    if expired:
+        _log.info("Deleted %d guests", len(expired))
 
 
 def give_up_on_stuck_jobs(backend: Backend, now: datetime) -> None:

@@ -11,6 +11,7 @@ from sqlalchemy import text
 from service.api.app import create_app
 from service.api.common import issue_token
 from service.backend import Backend
+from service.db.models import User
 from service.errors import ServiceError
 from service.limits import check_rate
 from tests.service.conftest import PASSWORD, error_of
@@ -99,7 +100,8 @@ def forged(claims: dict[str, object], key: bytes, algorithm: str = "HS256") -> s
 
 def test_only_genuine_and_fresh_tokens_are_accepted(client: TestClient, backend: Backend) -> None:
     client.post("/v1/auth/register", json=ALICE)
-    someone = str(uuid4())
+    with backend.sessions.begin() as session:
+        someone = str(session.query(User).one().id)
     later = int(time.time()) + 1000
     tokens = {
         "expired": issue_token(backend.keys, uuid4(), timedelta(seconds=-1)),

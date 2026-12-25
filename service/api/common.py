@@ -11,12 +11,12 @@ from uuid import UUID
 import jwt
 from fastapi import Depends, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import Select, select, tuple_, update
+from sqlalchemy import ColumnElement, Select, func, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from service.api.schemas import ErrorAnswer
 from service.backend import Backend
-from service.db.models import ApiKey, AuditLog, Campaign, File, Job
+from service.db.models import ApiKey, AuditLog, Campaign, File, Job, User
 from service.errors import ServiceError, not_found
 from service.keys import Keys
 from service.limits import check_rate
@@ -54,8 +54,8 @@ class Account:
     """Whoever sent a valid token or API key."""
 
     id: UUID
-    logged_in: bool
-    """False if this request was made with an API key."""
+    is_guest: bool
+    uses_api_key: bool
 
 
 def issue_token(keys: Keys, user_id: UUID, lifetime: timedelta) -> str:
@@ -109,29 +109,53 @@ def _from_token(backend: Backend, token: str) -> Account | None:
         )
     except jwt.InvalidTokenError:
         return None
-    return Account(UUID(claims["sub"]), logged_in=True)
+    user_id = UUID(claims["sub"])
+    with backend.sessions.begin() as session:
+        # The token may outlive the account.
+        is_guest = session.scalar(
+            select(User.expires_at.is_not(None)).where(User.id == user_id, _still_exists())
+        )
+    return None if is_guest is None else Account(user_id, is_guest, uses_api_key=False)
 
 
 def _from_api_key(backend: Backend, key: str) -> Account | None:
     now = datetime.now(UTC)
     with backend.sessions.begin() as session:
         found = session.scalar(
-            select(ApiKey).where(ApiKey.key_hash == hash_api_key(key), ApiKey.revoked_at.is_(None))
+            select(ApiKey)
+            .join(User)
+            .where(
+                ApiKey.key_hash == hash_api_key(key), ApiKey.revoked_at.is_(None), _still_exists()
+            )
         )
         if found is None:
             return None
         if found.last_used_at is None or now - found.last_used_at > timedelta(minutes=1):
             session.execute(update(ApiKey).where(ApiKey.id == found.id).values(last_used_at=now))
-        return Account(found.owner_id, logged_in=False)
+        return Account(found.owner_id, is_guest=False, uses_api_key=True)
+
+
+def _still_exists() -> ColumnElement[bool]:
+    return or_(User.expires_at.is_(None), User.expires_at > func.now())
 
 
 AccountDep = Annotated[Account, Depends(get_account)]
 
 
-def get_logged_in(account: AccountDep) -> Account:
-    """Refuse API keys. A stolen key must not be able to create further keys."""
-    if not account.logged_in:
+def get_person(account: AccountDep) -> Account:
+    """Refuse API keys. A stolen key must not be able to do lasting damage."""
+    if account.uses_api_key:
         raise ServiceError(403, "login_required", "This needs a login token, not an API key.")
+    return account
+
+
+PersonDep = Annotated[Account, Depends(get_person)]
+
+
+def get_logged_in(account: PersonDep) -> Account:
+    """Refuse guests, too. An API key would be useless after their account is deleted."""
+    if account.is_guest:
+        raise ServiceError(403, "login_required", "This needs an account with a password.")
     return account
 
 

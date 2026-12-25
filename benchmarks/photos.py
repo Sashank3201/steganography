@@ -85,7 +85,8 @@ def _fetch(name: str, checksum: str) -> Path:
 def _download(address: str) -> bytes:
     for attempt in range(5):
         try:
-            # The address always starts with https.
+            # The address always starts with the one of the photo archive.
+            # nosemgrep: dynamic-urllib-use-detected
             with urllib.request.urlopen(_BUCKET + address, timeout=60) as response:  # noqa: S310
                 content: bytes = response.read()
             return content

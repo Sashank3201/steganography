@@ -79,9 +79,11 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    email: Mapped[str] = mapped_column(String(320), unique=True)
-    password_hash: Mapped[str]
+    email: Mapped[str | None] = mapped_column(String(320), unique=True)
+    password_hash: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    expires_at: Mapped[datetime | None] = mapped_column(index=True)
+    """Guests have neither an address nor a password, but this date. Then they are deleted."""
 
 
 class ApiKey(Base):
@@ -102,7 +104,7 @@ class File(Base):
     __tablename__ = "files"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     storage_key: Mapped[str] = mapped_column(String(100), unique=True)
     sha256: Mapped[str] = mapped_column(String(64))
     mime_type: Mapped[str] = mapped_column(String(20))
@@ -119,7 +121,7 @@ class Job(Base):
     __table_args__ = (Index(None, "status", "created_at"),)
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     type: Mapped[JobType]
     status: Mapped[JobStatus] = mapped_column(default=JobStatus.QUEUED)
     input_file_id: Mapped[UUID | None] = mapped_column(ForeignKey("files.id", ondelete="SET NULL"))
@@ -141,7 +143,7 @@ class Campaign(Base):
     __tablename__ = "campaigns"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(LABEL_LENGTH))
     status: Mapped[CampaignStatus] = mapped_column(default=CampaignStatus.PREPARING)
     original_file_id: Mapped[UUID] = mapped_column(ForeignKey("files.id"))
@@ -200,12 +202,14 @@ class TraceResult(Base):
 
 
 class AuditLog(Base):
-    """Who did what and when. Entries stay even if the thing itself is deleted."""
+    """Who did what and when. Entries stay until the whole account is deleted."""
 
     __tablename__ = "audit_logs"
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    actor_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
+    actor_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     action: Mapped[str] = mapped_column(String(50))
     target_type: Mapped[str | None] = mapped_column(String(20))
     target_id: Mapped[UUID | None]

@@ -8,11 +8,12 @@ from uuid import UUID
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import APIRouter
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from engine.crypto import check_password_strength
 from engine.errors import WeakPasswordError
+from service import accounts
 from service.api.common import (
     API_KEY_START,
     ERRORS,
@@ -20,6 +21,7 @@ from service.api.common import (
     IpDep,
     LoggedInDep,
     PagingDep,
+    PersonDep,
     hash_api_key,
     issue_token,
     owned,
@@ -36,7 +38,7 @@ from service.api.schemas import (
     TokenAnswer,
     UserAnswer,
 )
-from service.db.models import ApiKey, User
+from service.db.models import ApiKey, File, User
 from service.errors import ServiceError, from_engine
 from service.limits import check_rate
 
@@ -80,6 +82,28 @@ def register(body: Credentials, backend: BackendDep, ip: IpDep) -> UserAnswer:
     return UserAnswer.model_validate(user)
 
 
+@router.post("/auth/guest", status_code=201)
+def create_guest(backend: BackendDep, ip: IpDep) -> TokenAnswer:
+    """Try the service without signing up. The account and everything in it lasts for a day."""
+    check_rate(backend.redis, "guest", ip, _ATTEMPTS_PER_ADDRESS, 60)
+    lifetime = backend.settings.guest_lifetime
+    with backend.sessions.begin() as session:
+        used = session.scalar(
+            select(func.sum(File.size_bytes)).join(User).where(User.expires_at.is_not(None))
+        )
+        if (used or 0) >= backend.settings.max_bytes_of_all_guests:
+            message = "Too many people are trying this right now. Please come back in an hour."
+            raise ServiceError(503, "demo_full", message, headers={"Retry-After": "3600"})
+        guest = User(expires_at=datetime.now(UTC) + lifetime)
+        session.add(guest)
+        session.flush()
+        record(session, "guest.created", ip, guest.id)
+    return TokenAnswer(
+        access_token=issue_token(backend.keys, guest.id, lifetime),
+        expires_in=int(lifetime.total_seconds()),
+    )
+
+
 @router.post("/auth/login")
 def login(body: Credentials, backend: BackendDep, ip: IpDep) -> TokenAnswer:
     """Get a token that is valid for a short time. Send it as `Authorization: Bearer ...`."""
@@ -90,7 +114,8 @@ def login(body: Credentials, backend: BackendDep, ip: IpDep) -> TokenAnswer:
     try:
         with _hashing:
             _hasher.verify(
-                user.password_hash if user else _nobodys_password, body.password.get_secret_value()
+                (user.password_hash if user else None) or _nobodys_password,
+                body.password.get_secret_value(),
             )
         correct = user is not None
     except VerificationError:
@@ -106,6 +131,12 @@ def login(body: Credentials, backend: BackendDep, ip: IpDep) -> TokenAnswer:
         access_token=issue_token(backend.keys, user.id, lifetime),
         expires_in=int(lifetime.total_seconds()),
     )
+
+
+@router.delete("/account", status_code=204)
+def delete_account(account: PersonDep, backend: BackendDep) -> None:
+    """Delete your account and everything in it: files, campaigns, keys and the audit log."""
+    accounts.remove(backend, account.id)
 
 
 @router.post("/api-keys", status_code=201)
