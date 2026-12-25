@@ -113,3 +113,8 @@ uv run steg analyze stego.jpg
 workers on several machines.
 
 [progress.md](progress.md) tells how all of this came about: every phase, every decision, and every mistake.
+
+## License
+
+[MIT](LICENSE): use it for whatever you like, as long as you keep the notice. The typeface of the web page, Hanken
+Grotesk, has [its own free license](web/assets/hanken-grotesk-LICENSE.txt).
