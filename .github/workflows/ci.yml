@@ -76,11 +76,20 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: python3 deploy/create_env.py
       - run: docker compose build
-      - name: Look for known holes in the finished image (Trivy)
-        run: >-
-          docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image
-          --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 steg-platform
+      - name: Look for known holes in the finished images (Trivy)
+        run: |
+          scan() {
+            docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image \
+              --scanners vuln,secret --ignore-unfixed --exit-code 1 "$@"
+          }
+          scan --severity HIGH,CRITICAL steg-platform
+          # This is only Caddy, finished by its makers. Smaller holes have to wait for them.
+          scan --severity CRITICAL steg-web
       - run: docker compose up --detach --wait
       - run: uv run examples/trace_a_leak.py
+      - name: Use the web page in a real browser
+        run: uv run --extra service pytest tests/browser
+        env:
+          PAGE: http://localhost:8000
       - run: docker compose logs
         if: always()

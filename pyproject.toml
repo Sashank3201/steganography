@@ -39,6 +39,7 @@ dev = [
     "httpx2>=2.0", # What FastAPI's test client is built on.
     "hypothesis>=6.140",
     "mypy>=1.18",
+    "playwright>=1.63", # Uses the web page like a visitor. See tests/browser.
     "pre-commit>=4.3",
     "pytest>=8.4",
     "pytest-cov>=7.0",

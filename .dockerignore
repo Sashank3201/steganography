@@ -5,5 +5,7 @@
 !cli
 !pyproject.toml
 !uv.lock
+!web
+!deploy/Caddyfile
 !README.md
 **/__pycache__

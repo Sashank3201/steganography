@@ -1,0 +1,44 @@
+# The only door to the internet. With SITE set to a domain name, Caddy gets a certificate for it by
+# itself and answers on ports 80 and 443. Without it, it answers on port 8000 for this machine only.
+{
+	admin off
+	persist_config off
+	servers {
+		# Nobody may keep a connection busy by sending very slowly.
+		timeouts {
+			read_header 10s
+			read_body 2m
+			idle 2m
+		}
+	}
+}
+
+{$SITE::8000} {
+	encode zstd gzip
+
+	header {
+		# Browsers may only load what comes from here. Even if somebody managed to smuggle a script
+		# into the page, it would not run.
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cross-Origin-Opener-Policy same-origin
+		Permissions-Policy "camera=(), geolocation=(), microphone=()"
+		-Server
+	}
+
+	# Everything else that the API knows, such as its metrics, stays inside.
+	@api path /v1/* /openapi.json /healthz
+	handle @api {
+		request_body {
+			max_size 52MB
+		}
+		reverse_proxy api:8000
+	}
+
+	handle {
+		root * /srv
+		file_server
+	}
+}

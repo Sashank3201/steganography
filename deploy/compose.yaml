@@ -26,16 +26,32 @@ x-ours: &ours # What everything that runs our code has in common.
       condition: service_completed_successfully
 
 services:
+  web: # The page, and the way to the API: http://localhost:8000
+    image: steg-web
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+    ports: ["127.0.0.1:${PORT:-8000}:8000"]
+    read_only: true
+    tmpfs: ["/data:mode=1777", "/config:mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [inside, outside]
+    mem_limit: 256m
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+
   api:
     <<: *ours
+    # Only the web server can reach the API, so it may be believed about who is asking.
     command: >-
       uvicorn --factory service.api.app:create_app --host 0.0.0.0 --port 8000 --workers 2
-      --no-access-log
+      --no-access-log --forwarded-allow-ips *
     environment:
       <<: *environment
       PROMETHEUS_MULTIPROC_DIR: /tmp/metrics # Where both processes add up their numbers.
-    ports: ["127.0.0.1:${PORT:-8000}:8000"]
-    networks: [inside, outside]
     mem_limit: 1g
     healthcheck:
       test:
