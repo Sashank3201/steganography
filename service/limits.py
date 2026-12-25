@@ -28,6 +28,14 @@ def check_rate(redis: Redis, name: str, who: str, limit: int, seconds: int) -> N
         raise ServiceError(
             429,
             "too_many_requests",
-            f"Too many requests. Try again in {wait} seconds.",
+            f"Too many requests. Try again in {_in_words(wait)}.",
             headers={"Retry-After": str(wait)},
         )
+
+
+def _in_words(seconds: int) -> str:
+    """Nobody wants to wait for 61,234 seconds."""
+    for unit, length in (("hours", 3600), ("minutes", 60)):
+        if seconds >= 2 * length:
+            return f"{math.ceil(seconds / length)} {unit}"
+    return f"{seconds} seconds"

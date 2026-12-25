@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     """How much one account may store at the same time."""
     max_guest_bytes: int = 100_000_000
     max_bytes_of_all_guests: int = 5_000_000_000
+    attempts_per_minute: int = 10
+    """How many accounts one address may create or log in to within a minute."""
     max_active_jobs: int = 20
     """How many unfinished jobs one account may have."""
     max_guest_jobs: int = 5

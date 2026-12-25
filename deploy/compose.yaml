@@ -17,6 +17,7 @@ x-ours: &ours # What everything that runs our code has in common.
     STEG_STORAGE_URL: http://storage:8333
     STEG_STORAGE_ACCESS_KEY: steg
     STEG_STORAGE_SECRET_KEY: ${STORAGE_PASSWORD}
+    STEG_ATTEMPTS_PER_MINUTE: ${ATTEMPTS_PER_MINUTE:-10}
   # Whoever finds a hole in an image library ends up in a box: no rights, nothing to write to.
   read_only: true
   tmpfs: /tmp:size=512m

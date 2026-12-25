@@ -44,7 +44,6 @@ from service.limits import check_rate
 
 router = APIRouter(prefix="/v1", tags=["Accounts"], responses=ERRORS)
 
-_ATTEMPTS_PER_ADDRESS = 10  # Per minute and IP address.
 # This one stops attackers who use many addresses. It is higher, because otherwise a single
 # attacker could use up all attempts of an account and lock its owner out.
 _ATTEMPTS_PER_ACCOUNT = 30
@@ -62,7 +61,7 @@ _nobodys_password = _hasher.hash(secrets.token_hex())
 @router.post("/auth/register", status_code=201)
 def register(body: Credentials, backend: BackendDep, ip: IpDep) -> UserAnswer:
     """Create an account. The password needs at least 12 characters."""
-    check_rate(backend.redis, "register", ip, _ATTEMPTS_PER_ADDRESS, 60)
+    check_rate(backend.redis, "register", ip, backend.settings.attempts_per_minute, 60)
     password = body.password.get_secret_value()
     try:
         check_password_strength(password)
@@ -85,7 +84,10 @@ def register(body: Credentials, backend: BackendDep, ip: IpDep) -> UserAnswer:
 @router.post("/auth/guest", status_code=201)
 def create_guest(backend: BackendDep, ip: IpDep) -> TokenAnswer:
     """Try the service without signing up. The account and everything in it lasts for a day."""
-    check_rate(backend.redis, "guest", ip, _ATTEMPTS_PER_ADDRESS, 60)
+    limit = backend.settings.attempts_per_minute
+    check_rate(backend.redis, "guest", ip, limit, 60)
+    # Nobody may fill up the space of all guests alone and shut out everybody else for a day.
+    check_rate(backend.redis, "guests of a day", ip, 4 * limit, 24 * 60 * 60)
     lifetime = backend.settings.guest_lifetime
     with backend.sessions.begin() as session:
         used = session.scalar(
@@ -107,7 +109,7 @@ def create_guest(backend: BackendDep, ip: IpDep) -> TokenAnswer:
 @router.post("/auth/login")
 def login(body: Credentials, backend: BackendDep, ip: IpDep) -> TokenAnswer:
     """Get a token that is valid for a short time. Send it as `Authorization: Bearer ...`."""
-    check_rate(backend.redis, "login", ip, _ATTEMPTS_PER_ADDRESS, 60)
+    check_rate(backend.redis, "login", ip, backend.settings.attempts_per_minute, 60)
     check_rate(backend.redis, "login", body.email, _ATTEMPTS_PER_ACCOUNT, 60)
     with backend.sessions.begin() as session:
         user = session.scalar(select(User).where(User.email == body.email))

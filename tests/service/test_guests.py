@@ -1,3 +1,5 @@
+import re
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -112,6 +114,22 @@ def test_creating_guests_is_slowed_down(client: TestClient) -> None:
     codes = [client.post("/v1/auth/guest").status_code for _ in range(12)]
 
     assert codes == [201] * 10 + [429] * 2
+
+
+def test_nobody_can_use_up_the_space_of_all_guests_alone(
+    client: TestClient, backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = time.time()
+    answers = []
+    for minute in range(6):
+        monkeypatch.setattr(time, "time", lambda minute=minute: now + 120 * minute)
+        answers += [client.post("/v1/auth/guest") for _ in range(10)]
+
+    assert [answer.status_code for answer in answers] == [201] * 40 + [429] * 20
+    advice = answers[-1].json()["error"]["message"]
+    assert re.fullmatch(r"Too many requests. Try again in \d+ (hours|minutes|seconds)\.", advice)
+    settings = backend.settings
+    assert 40 * settings.max_guest_bytes < settings.max_bytes_of_all_guests
 
 
 def test_nobody_can_log_in_as_a_guest(client: TestClient, guest: TestClient) -> None:
