@@ -1,58 +1,20 @@
 # steg-platform
 
-Hides encrypted messages inside images, finds messages that others have hidden, and traces a leaked image
-back to the person whose copy it was. Built from scratch in Python to learn how steganography, watermarking,
-applied cryptography and their weaknesses work.
+**Hides encrypted data in images that survives JPEG recompression, and traces leaked images back to the recipient.**
+Built from scratch in Python, together with the detector that attacks it.
 
-**Status:** phase 4 of 5. Everything works on the command line or behind a web API. Next come hardening, a
-small web page and a live demo. [progress.md](progress.md) records what happened in each phase.
+![Somebody leaks a page, crops, shrinks, compresses, turns and blackens it, and is still found](docs/images/demo.gif)
 
-## Who leaked it?
+Five people get the same confidential page. Every copy carries an invisible mark of its own. One leaks, and the service
+finds out whose copy it was, even after all of this. [Try it on your own computer](#quick-start), it takes one command.
 
-Everybody gets a copy with an invisible mark of their own. When one of them turns up where it should not, the
-service finds out whose copy it was, even after editing.
-
-![The original, a marked copy, the mark itself and a leak](docs/charts/marks.png)
-
-| What happened to the copy | Traced: 100 photos | Traced: 12 pages of text |
-| --- | --- | --- |
-| Saved as JPEG at quality 95 to 30 | 100% | 100% |
-| Brightness or contrast changed by up to 20%, or noise added | 100% | 100% |
-| Cropped by 10%, 30% or 50% | 100% | 100% |
-| Shrunk to 75% or 50% | 100% | 100% |
-| Shrunk to 25% | 99% | 58% |
-| Screenshot, or a (simulated) photo of a screen | 100% | 100% |
-| Rotated by 3 degrees | 100% | 100% |
-| Denoised | 99% | 100% |
-| Bent by up to 2 pixels | 100% | 92% |
-| Cropped by 30%, shrunk to 50% and saved at quality 50 | 98% | 100% |
-
-If up to 20 people blend their copies to blur the marks, all of them are named. Nobody was named wrongly in
-3,920 tries. The risk of that is not an estimate but has a proven upper limit of one in a million:
-[docs/leak-tracing.md](docs/leak-tracing.md) explains why.
-
-Try it with [Docker](https://docs.docker.com/get-started/get-docker/) and [uv](https://docs.astral.sh/uv/):
-
-```console
-$ python3 deploy/create_env.py
-$ docker compose up --build --detach --wait
-$ uv run examples/trace_a_leak.py
-Downloaded 5 copies that look exactly the same.
-Secretly, 'Finance team, Amit' crops their copy, compresses it hard and leaks it ...
-
-  This was made from the copy of Finance team, Amit.
-  Risk of blaming somebody by accident: 1e-12
-
-That is right.
-```
-
-Then open <http://localhost:8000/docs> to see everything the API can do.
-
-## How the service is built
+## How it is built
 
 ```mermaid
 flowchart LR
-    client([Client]) -->|requests| api[API<br/>FastAPI]
+    visitor([Visitor]) -->|HTTPS| web[Caddy<br/>web page]
+    program([Program]) -->|HTTPS| web
+    web --> api[API<br/>FastAPI]
     api -->|accounts, jobs, campaigns| database[(PostgreSQL)]
     api -->|job IDs, encrypted passwords| queue[(Redis)]
     api -->|images| storage[(File storage<br/>S3 protocol)]
@@ -61,138 +23,92 @@ flowchart LR
     worker <-->|images| storage
 ```
 
-The API checks requests, stores files and queues jobs. Workers do everything that takes time, without access
-to the internet and without any rights on their machine, because the images they open come from strangers.
+The API checks requests, stores files and queues jobs. Workers do everything that takes time, without access to the
+internet and without any rights on their machine, because the images they open come from strangers.
 [docs/service.md](docs/service.md) follows a request through the system and explains the decisions behind it.
 
-## How long can a message get before it is noticed?
+## What it can do, measured
+
+**A leak is found after almost any editing.** Out of 100 photos, all were traced after cropping away half, shrinking to
+half the size, JPEG quality 30, rotating, or a screenshot, and 98 after several of these together. Nobody was blamed
+wrongly in 3,920 tries, and the risk has a [proven upper limit](docs/leak-tracing.md) of one in a million.
+
+![The original, a marked copy, the mark itself and a leak](docs/charts/marks.png)
+
+**Hidden messages go unnoticed up to a point.** A detector gets a clean and an altered photo and has to pick the altered
+one. For up to 512 bytes in a small photo, it does no better than tossing a coin against the adaptive method (green).
+The two simple ones give themselves away much earlier.
 
 ![Detection rate against message size for three hiding methods](docs/charts/detection.svg)
 
-A detector gets a clean and an altered photo and has to pick the altered one. In a small photo of 512x320
-pixels, the simple JPEG method (plain mode) gives itself away with the shortest message: the detector is
-right 72% of the time for 16 bytes and 94% for 128. The PNG method is found in 75% of cases at half a
-kilobyte. **Secret mode stays at a coin toss up to 512 bytes.** It refuses messages longer than about 930
-bytes in such a photo, where the detector is right 58% of the time.
-
-The detectors behind this chart are trained for exactly one method and one message size, which is the worst
-case for the sender. [THREAT_MODEL.md](THREAT_MODEL.md) says what these numbers do not cover.
-
-## How much does it change the picture?
-
-![Image quality against message size for three hiding methods](docs/charts/quality.svg)
-
-The changes are hard to see. At its limit, secret mode reaches about 55 dB (SSIM 0.9995). Robust mode
-changes more: 43.6 dB on average and 41.8 dB at worst for a 28-byte message.
-
-## Does it survive being saved again?
+**Robust messages survive being saved again.** A 28-byte message came back from all 100 test photos after saving them at
+quality 95 to 50, and from 99 of them at quality 40, where more than a tenth of the bits arrive wrong.
 
 ![Messages read back and wrong bits against JPEG quality](docs/charts/robustness.svg)
 
-In robust mode, a 28-byte message came back from all 100 test photos after saving them again at quality 95
-to 50, and from 99 of them at quality 40, where more than a tenth of the bits arrive wrong. About nine in
-ten survive a 10% change in brightness or contrast. Resizing and cropping destroy the message.
+[docs/benchmarks.md](docs/benchmarks.md) has all numbers, how they were measured, and one command to repeat them.
 
-All numbers and charts on this page come from one command. The first run downloads 500 photos from the Open
-Images dataset (CC BY 2.0, about 180 MB). It takes about 25 minutes, or eight with `--photos 50`:
+## Key features
 
-```console
-$ uv run --group bench python -m benchmarks
+- **An engine of its own:** adaptive JPEG embedding with syndrome-trellis codes, quantization index modulation,
+  Reed-Solomon codes and spread-spectrum marks, written from scratch. Only encryption (AES-256-GCM, Argon2id) comes from
+  established libraries, on purpose.
+- **A detector** with statistical tests and a trained model that says how suspicious a picture is. It is honest about its
+  [limits](THREAT_MODEL.md).
+- **An API** with accounts, keys, limits, idempotent requests and an audit log, documented at `/docs`.
+- **Hostile files are expected.** Fuzzing found one crash. After that was fixed, nine million more broken files caused
+  none. Every push is fuzzed again and scanned by four security tools. [THREAT_MODEL.md](THREAT_MODEL.md) lists what is
+  protected, how that was checked, and what is not.
+- **Ready to run:** one command starts everything, including a dashboard, alerts, and logs in which one number follows a
+  request from the API to the worker.
+
+## In production
+
+Every push that passes all tests goes live by itself. [docs/operations.md](docs/operations.md) shows how to set up a
+server in three steps. All of this was rehearsed and measured:
+
+- **Releases interrupt nobody.** Four versions were released in a row while eight visitors used the site without a
+  pause. All 13,001 requests were answered. A broken version never gets a visitor: the old one simply stays.
+- **The backup works.** After deleting everything on the server, one command brought it all back in 26 seconds, and a
+  leak could still be traced to the right person.
+- **Fifty busy people are fine.** Nothing failed, and 95% of all uploads were answered within 0.43 seconds. Each worker
+  hides a message in 72 photos of three megapixels per minute. If there is more to do, jobs wait for their turn.
+
+![The dashboard. The red areas are an alert: the disk of the test machine was almost full](docs/images/dashboard.png)
+
+## Quick start
+
+You need [Docker](https://docs.docker.com/get-started/get-docker/). This starts the page at <http://localhost:8000>:
+
+```bash
+python3 deploy/create_env.py
+docker compose up --build --detach --wait
 ```
 
-## On the command line
+The command line works without Docker, with [uv](https://docs.astral.sh/uv/) alone:
 
-Everything around hidden messages also works without the service. You only need
-[uv](https://docs.astral.sh/uv/).
-
-```console
-$ uv sync
-$ uv run steg embed photo.jpg stego.jpg --message "Meet at the usual place, 9pm"
-Password:
-Repeat for confirmation:
-Hid 28 bytes in stego.jpg
-$ uv run steg extract stego.jpg
-Password:
-Meet at the usual place, 9pm
+```bash
+uv run steg embed photo.jpg stego.jpg --message "Meet at the usual place, 9pm" --mode robust
+uv run steg extract stego.jpg
+uv run steg analyze stego.jpg
 ```
 
-`steg analyze` looks for traces of hidden data, without a password:
-
-```console
-$ uv run steg analyze suspicious.png
-Suspicion: 99.6%
-0.4% of clean photos look at least this suspicious.
-
- 99.8%  Weighted stego analysis: About 6% of the last bits look overwritten.
- 77.5%  RS analysis: About 7% of the last bits look overwritten.
-  0.0%  Chi-square test: The last bits cannot all be random.
-```
-
-For the same 500-byte message in the same JPEG photo, it reports 99.9% in plain mode but 13.3% in secret mode.
-The clean photo gets 12.7%.
-
-`steg capacity` shows how much fits. Use `--message-file` to hide a file and `--output` to save what comes
-out. Scripts can set `STEG_PASSWORD` instead of answering the prompt.
-
-## Three modes
-
-| | Secret (default) | Robust | Plain |
-| --- | --- | --- | --- |
-| Good for | Messages that should go unnoticed | Short messages that must arrive | Comparison |
-| Works with | PNG and JPEG | JPEG | JPEG |
-| Survives recompression | No | Yes | No |
-| How it works in a JPEG | Changes DCT coefficients where it is least noticeable, chosen with a syndrome-trellis code | Moves DCT coefficients to even or odd multiples of a wide step (QIM), with Reed-Solomon error correction and up to 5 copies | Overwrites the last bits of DCT coefficients (JSteg) |
-
-Robust mode tests its own promise: `embed` recompresses the finished image at quality 75, reads the message
-back, and refuses to return an image that fails.
-
-## How it works
-
-1. Argon2id turns the password and a random salt into three independent keys.
-2. AES-256-GCM encrypts the message, so a changed payload or a wrong password fails instead of returning
-   nonsense.
-3. The keys pick which places in the image can carry the message, spread across the whole picture.
-4. JPEG files are changed in their compressed form and never recompressed, so everything that is not used
-   stays exactly as it was.
-
-More in [docs/payload-format.md](docs/payload-format.md) (the exact format, and why it is that way) and
-[THREAT_MODEL.md](THREAT_MODEL.md) (what is protected against whom, and what is not).
+[More about the command line](docs/command-line.md) · [Using the API](docs/service.md#using-the-api) ·
+[Development and tests](docs/development.md)
 
 ## Known limits
 
-- **Tracing names a copy, not a culprit.** The copy may have been stolen from its recipient. The owner of the
-  campaign and whoever runs the service have all copies, too.
-- **Resizing and cropping destroy a hidden message in every mode.** Only marks for tracing survive that. Many
-  chat apps and social networks resize photos, so send the image as a file.
-- **Robust mode is easy to detect.** It protects the message, not the fact that there is one. On a pure
-  white page, faint marks can be seen when zooming in.
-- **Robust mode refuses some images.** Large areas of pure red, green, blue, yellow, cyan or magenta leave
-  no room for changes.
-- **Never publish the original image.** Comparing it with the copy shows what changed.
-- **The detector was trained on photos.** Drawings and screenshots can look suspicious without hiding
-  anything, and a high suspicion is never proof.
-- PNG files must be 8-bit and not animated. JPEG files must be greyscale or colour, not CMYK. The limit is
-  50 million pixels.
-- JPEG files are saved without progressive or optimized encoding, which can make them somewhat larger.
+- **Tracing names a copy, not a culprit.** The copy may have been stolen from its recipient. Tell people that their
+  copies are marked. That is fair, and it prevents leaks better than finding them.
+- **Marks do not survive everything.** Shrinking a page of text to a quarter erases them in 42% of cases, and so does
+  drawing it again. Then nobody is named.
+- **Resizing and cropping destroy a hidden message.** Only marks for tracing survive that. Many chat apps and social
+  networks resize photos, so send the image as a file.
+- **You choose: unnoticed or robust.** A message that survives recompression is found by a detector at once.
+- **The detector was trained on photos.** Drawings and screenshots can look suspicious without hiding anything, and a
+  high suspicion is never proof.
 
-## Development
+**What I would build next:** marks that survive a photo of a printed page, a neural network as a second detector, and
+workers on several machines.
 
-The tests use a real database, queue and file storage, which run in Docker:
-
-```console
-$ docker compose -f deploy/compose.dev.yaml up --detach --wait
-$ uv sync --group bench --extra service
-$ uv run pre-commit install
-$ uv run pytest --cov -n auto
-$ uv run ruff check && uv run mypy
-```
-
-| Folder | What is in it |
-| --- | --- |
-| `engine/` | The library: encryption, error correction, image formats, detector, marks and tracing. No web or command-line code. |
-| `cli/` | The `steg` command, a thin layer over the engine |
-| `service/` | The API, the workers, the database tables and their migrations |
-| `deploy/` | Everything needed to start the service with Docker |
-| `examples/` | A script that leaks a picture and traces it, using only the API |
-| `benchmarks/` | The scripts behind every number and chart on this page, and the training of the detector |
-| `tests/` | Unit, property-based, robustness, corruption and access-control tests |
+[progress.md](progress.md) tells how all of this came about: every phase, every decision, and every mistake.

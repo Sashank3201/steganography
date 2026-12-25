@@ -89,10 +89,11 @@ before the first release. Then release, and restore.
 
 Seven things trigger an alert: the API or the database is down, many requests fail, the queue backs up, jobs break, the
 disk is almost full, or the last backup is too old. To get them on your phone, install the app of
-[ntfy](https://ntfy.sh), subscribe to a topic with a long random name, and add this to `/opt/steg/deploy/.env`:
+[ntfy](https://ntfy.sh), subscribe to a topic with a long random name, and add this line to `/opt/steg/deploy/.env`, with
+your topic in it. The rest tells ntfy how to turn an alert into a short text:
 
 ```bash
-ALERT_WEBHOOK=https://ntfy.sh/YOUR-TOPIC?template=yes&title={{.status}}:%20{{.commonLabels.alertname}}&message={{range%20.alerts}}{{.annotations.summary}}%20{{end}}
+ALERT_WEBHOOK=https://ntfy.sh/YOUR-TOPIC?template=yes&title=%7B%7B.status%7D%7D%3A%20%7B%7B.commonLabels.alertname%7D%7D&message=%7B%7Brange%20.alerts%7D%7D%7B%7B.annotations.summary%7D%7D%20%7B%7Bend%7D%7D
 ```
 
 Then run `docker compose up --detach alertmanager` in `/opt/steg/deploy`. Any other service that accepts webhooks from

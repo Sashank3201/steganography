@@ -116,7 +116,7 @@ They know how marks work, but not the campaign's key.
 
 | Threat | Defence | How it was checked |
 | --- | --- | --- |
-| Removing the mark by editing the picture | The mark sits in low frequencies all over the picture, and the leak is lined up with the original before reading it | 29 kinds of editing on 100 photos and 12 pages of text, see [the README](README.md#who-leaked-it) |
+| Removing the mark by editing the picture | The mark sits in low frequencies all over the picture, and the leak is lined up with the original before reading it | 29 kinds of editing on 100 photos and 12 pages of text, see [the measurements](docs/benchmarks.md#who-leaked-it) |
 | Blending several copies to blur the marks | Every mark is a long random sequence, so a blend still contains all of them | Copies of 2, 5, 10 and 20 people, all of them named for all 100 photos |
 | Blaming somebody who is innocent | Nobody is named unless the risk is below one in a million, by a proven upper limit | 3,920 traces without a wrong name. The highest of a million innocent scores was 4.6, and 5.8 would be needed |
 | Creating a mark that points to somebody else | Marks come from a cipher. Without the key, nobody can tell what another person's mark looks like | Follows from the cipher |
@@ -142,13 +142,30 @@ They know how marks work, but not the campaign's key.
 | Hostile images | Type and size are checked first. Everything else happens in workers without internet, root rights or a writable disk, and with limited memory and time | Tried from inside a running worker. The largest images need 1.7 of the 4 GB, whatever the job |
 | A small file that unfolds into a huge image | Limits on pixels before anything is decoded | A PNG of 50 megapixels first needed more than 15 GB to analyze. Now it needs 0.6 GB |
 | Overloading the service | Limits on requests, unfinished jobs, file sizes and storage, for each account | Tests |
+| Sending many large files at once | A file is only read after checking who sends it, and only as many at once as fit into the memory | 150 uploads of 25 MB at the same moment. Before this was fixed, 40 crashed the API |
+| Getting around the limits with a faked address | Only the address that the web server itself sees counts | Tried with the three headers that are used for it |
+| Smuggling a script into the page | Texts from users are never treated as markup, and the browser may only run scripts from the page itself | Tests in a real browser try both |
+| Listening to the connection | HTTPS with certificates that renew themselves. Browsers remember to use it, and TLS older than 1.2 is refused | Tried from outside |
 | Losing or repeating work when something fails | Jobs are saved before they are queued, and only one worker can start each | Killed workers, stopped Redis and restarted everything while jobs were running |
+
+## The server and the way to it
+
+| Threat | Defence | How it was checked |
+| --- | --- | --- |
+| Breaking into the server | Only SSH, with keys instead of passwords, and the website can be reached. The dashboard and the metrics cannot | A port scan from outside |
+| Stealing the key that GitHub uses to release | It can start one script and nothing else, and that only accepts commits of the main branch | Tried commands, a shell and a tunnel, and commits from elsewhere |
+| A library or tool with a hole or a back door | Everything from others is pinned by its fingerprint. Bandit, Semgrep, pip-audit and Trivy look for known problems on every push, and Dependabot suggests updates | Planted three mistakes, and all were found |
+| Losing the server, or somebody deleting everything | Backups every night at another company, encrypted before they leave the server, kept for a week | Deleted everything, brought it back, and traced a leak |
+| A new version that does not work | It starts next to the old one and only gets visitors when it is healthy | Released a broken version while people used the site |
 
 **What does not hold:**
 
 - **You have to trust whoever runs the server.** Passwords and images pass through it. For messages that nobody
   else may see, use the command line on your own computer.
 - **Stored images are not encrypted** beyond what the file storage does by itself.
-- **A login token cannot be revoked.** It expires after 30 minutes.
+- **A login token cannot be revoked.** It expires after 30 minutes. Only deleting the account makes it useless at once.
 - **Email addresses are not verified,** so anybody can register with any address.
-- **There is no HTTPS yet.** Until phase 5 adds it, the API only listens on the machine it runs on.
+- **Backups remember for longer.** What was deleted can still be in a backup for up to eight days.
+- **There is only one server.** If it fails, the service is gone until somebody restores the backup.
+- **Many attackers together can still be a nuisance.** With enough addresses, they can use up the space for guests. The
+  service survives, but new guests have to wait.

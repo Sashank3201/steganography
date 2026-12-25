@@ -1,7 +1,7 @@
 # The service
 
-The API accepts work and workers do it. This page follows one request, explains the decisions behind the
-design, and shows how to run it.
+The API accepts work and workers do it. This page follows one request, explains the decisions behind the design,
+and shows how to use the API. [operations.md](operations.md) shows how to put it on a server.
 
 ## One request, step by step
 
@@ -62,9 +62,18 @@ Other people's files give the same answer as IDs that were never used.
 **Images are opened in a box.** They come from strangers, and image libraries have had serious holes. Workers run
 without root rights, on a read-only disk, with limited memory and time, and cannot reach the internet.
 
+**There is one door.** Caddy stands in front of everything. It serves the page, takes care of HTTPS, and passes on only
+what belongs to the API. Everything else, such as the metrics, cannot be reached from outside.
+
+**First who, then what.** A file is only read after checking who sends it, and only as many at once as fit into the
+memory. All others wait, and their connection simply gets slower.
+
+**Strangers can try everything.** A guest account needs no address and no password. It has less space, and after a day
+it is deleted with everything in it. The page uses such an account.
+
 ## Using the API
 
-Everything is documented at `/docs` while the service runs. A short session:
+Everything is documented at <http://localhost:8000/docs> while the service runs. A short session:
 
 ```bash
 API=http://localhost:8000/v1
@@ -84,16 +93,21 @@ curl -s $API/jobs/$JOB -H "Authorization: Bearer $TOKEN"
 - **Every error looks the same:** `{"error": {"code": "not_found", "message": "There is no file with this ID."}}`.
   The code never changes, the message may.
 - **Lists come in pages.** Pass `next_cursor` as `cursor` to get the next one.
+- **If the connection breaks** or the answer is 502 or 503, send the same request again, with the same
+  `Idempotency-Key`. Nothing is ever done twice.
+- **To try it without an account**, get a token from `POST /v1/auth/guest`.
+- **`DELETE /v1/account`** deletes an account with everything in it.
 
 | Limit | Value |
 | --- | --- |
 | Size of an upload | 25 MB, and 50 MB for a leak to be traced |
 | Size of an image | 50 million pixels |
 | Recipients of a campaign | 100 |
-| Storage of one account | 2 GB |
-| Unfinished jobs of one account | 20 |
+| Storage of one account | 2 GB, and 100 MB for guests |
+| Unfinished jobs of one account | 20, and 5 for guests |
 | Requests per minute | 600 for one account, 60 of them may start jobs |
 | Logins per minute | 10 from one address, 30 to one account |
+| New guests from one address | 10 per minute, 40 per day |
 
 | What | How long it is kept |
 | --- | --- |
@@ -101,21 +115,27 @@ curl -s $API/jobs/$JOB -H "Authorization: Bearer $TOKEN"
 | Marked copies | A week. Tracing works without them |
 | Campaigns with their original and traces | Until they are deleted |
 | Jobs | 30 days |
-| Audit log | For good |
+| Audit log | Until the account is deleted |
+| Guests with everything they have | A day |
 
 ## Running it
 
 `python3 deploy/create_env.py` creates `deploy/.env` with random secrets. **Keep a copy of the master key.** Without
-it, no existing campaign can be traced anymore.
+it, no existing campaign can be traced anymore. After that, `docker compose up --build --detach --wait` starts:
+
+| Address | What is there |
+| --- | --- |
+| <http://localhost:8000> | The page |
+| <http://localhost:8000/docs> | The documentation of the API |
+| <http://localhost:3000> | The dashboard, with alerts and the state of the machine |
 
 | Variable in `deploy/.env` | Meaning | Default |
 | --- | --- | --- |
-| `PORT` | Where the API listens, only on this machine | 8000 |
+| `PORT`, `GRAFANA_PORT` | Where to listen, only on this machine | 8000, 3000 |
 | `WORKERS` | How many jobs run at the same time | 2 |
 | `WORKER_MEMORY` | Memory for all of them together. The largest images need up to 1.7 GB each | 4g |
+| `ATTEMPTS_PER_MINUTE` | How many accounts one address may create or log in to | 10 |
+| `ALERT_WEBHOOK` | Where alerts are sent, see [operations.md](operations.md#alerts) | nowhere |
 
-- **New versions** bring their database changes along. They are applied before anything else starts.
-- **Another file storage** needs no change in the code: set `STEG_STORAGE_URL` and the two keys to those of any
-  service that speaks the S3 protocol, such as Amazon S3 or Cloudflare R2.
-- **To change a table**, edit `service/db/models.py`, then run
-  `uv run --extra service alembic revision --autogenerate -m "what changed"`. A test compares the two.
+**Another file storage** needs no change in the code: set `STEG_STORAGE_URL` and the two keys to those of any service
+that speaks the S3 protocol, such as Amazon S3 or Cloudflare R2.

@@ -1,0 +1,44 @@
+# Development
+
+You need [uv](https://docs.astral.sh/uv/) and [Docker](https://docs.docker.com/get-started/get-docker/). The tests use
+a real database, queue and file storage, because imitations would hide the interesting mistakes:
+
+```console
+$ docker compose -f deploy/compose.dev.yaml up --detach --wait
+$ uv sync --all-groups --extra service
+$ uv run pre-commit install
+$ uv run pytest --cov -n auto
+$ uv run ruff check && uv run mypy
+```
+
+| Folder | What is in it |
+| --- | --- |
+| `engine/` | The library: encryption, error correction, image formats, detector, marks and tracing. No web or command-line code. |
+| `cli/` | The `steg` command, a thin layer over the engine |
+| `service/` | The API, the workers, the database tables and their migrations |
+| `web/` | The page. Plain HTML, CSS and JavaScript, so there is nothing to build |
+| `deploy/` | Everything that is needed to start the service, on a laptop or on a server |
+| `examples/` | A script that leaks a picture and traces it, using only the API |
+| `benchmarks/` | The scripts behind every number and chart, and the training of the detector |
+| `tests/` | See below |
+
+## Tests that need more
+
+| What | How to run it |
+| --- | --- |
+| The page in a real browser | Start the system with `docker compose up --build --detach --wait`, then `PAGE=http://localhost:8000 uv run pytest tests/browser` |
+| Releases, a rollback and a disaster | `docker compose build`, then `REHEARSE=1 uv run pytest tests/server`. Needs the ports 80 and 443 |
+| Fuzzing | `uv run python -m tests.fuzz`, or `python -m tests.fuzz jpeg --seconds 600` for a single target |
+| Alerts | `promtool test rules alerts.test.yaml` in `deploy/monitoring` |
+
+GitHub runs all of them on every push, together with Bandit, Semgrep, pip-audit and Trivy.
+
+## Good to know
+
+- **The page needs no restart.** Its files are read from `web/` directly, so a change is visible after a reload.
+- **"Too many requests"** after running the browser tests all day? `docker compose restart queue` forgets all limits.
+- **To change a table**, edit `service/db/models.py`, then run
+  `uv run --extra service alembic revision --autogenerate -m "what changed"`. A test compares the two. The version
+  before has to keep working on the new tables, see [operations.md](operations.md#what-happens-during-a-release).
+- **Everything from others is pinned by its fingerprint.** Dependabot suggests updates once a month.
+- **A crash that fuzzing finds** is saved as a file. Move it to `tests/fuzz/regressions`, and it becomes a test.

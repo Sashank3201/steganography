@@ -9,7 +9,7 @@ measured. Updated at the end of every phase.
 | 2. JPEG and robustness | Make a message survive JPEG recompression | Done, 22 Dec 2026 | Passed |
 | 3. Detector and benchmarks | Find hidden messages, measure how visible they are | Done, 24 Dec 2026 | Passed |
 | 4. Backend and leak tracing | An API that finds out who leaked an image | Done, 24 Dec 2026 | Passed |
-| 5. Hardening and launch | Fuzzing, monitoring, web page, live demo | Next | |
+| 5. Hardening and launch | Fuzzing, monitoring, web page, live demo | Everything is built, 25 Dec 2026. The live demo needs a server and a domain name | Open: only the live demo is missing |
 
 ---
 
@@ -437,7 +437,7 @@ How often a leak was traced to the right one of 20 recipients. Whenever that fai
 - A trace names a copy, not a person. Copies can be stolen.
 - Pages with much empty space can carry marks only in the text, so small parts of them are hard to trace.
 - Stored images are not encrypted beyond what the file storage does.
-- Email addresses are not verified, and there is no way to delete an account yet.
+- Email addresses are not verified, and there was no way to delete an account (added in phase 5).
 
 ### Notes for the next phases
 
@@ -446,3 +446,105 @@ How often a leak was traced to the right one of 20 recipients. Whenever that fai
 - **Phase 5:** job IDs already appear in the logs of the API and the workers, which helps with JSON logs.
 - **Phase 5:** many large uploads at the same time are kept in memory. The load test should try that.
 - **Phase 5:** the workers' memory limit is for two at a time. More workers need more.
+
+---
+
+## Phase 5: Hardening, deployment and launch
+
+**Exit check:** a stranger can open the live demo, trace a sample leak and understand the project from the README in
+five minutes. **Not passed yet, because the live demo is not on the internet.** That needs a rented server and a domain
+name. Everything else is done, and moving to a server was rehearsed from beginning to end. A test in a real browser
+plays the stranger: it opens the page and traces a leak without an account in a few seconds.
+
+### What was built
+
+| Part | What it does |
+| --- | --- |
+| `tests/fuzz/` | Feeds millions of broken files to everything that reads files |
+| `.github/workflows/ci.yml` | Four security scanners, fuzzing, browser tests, and a rehearsal of releases and disasters on every push |
+| `service/logs.py`, `service/api/metrics.py` | Logs as JSON with one number per request, and numbers for Prometheus |
+| `deploy/monitoring/` | A dashboard and seven alerts, each with a test |
+| `web/` | The page: leak a document yourself, damage it, and see whether it is traced. Plus hiding, reading and checking |
+| `deploy/caddy/`, `deploy/compose.prod.yaml` | One door to the internet, with automatic HTTPS |
+| `deploy/prepare_server.sh` | Turns a new Ubuntu server into the home of this project |
+| `deploy/release.py` | Puts a new version live without interrupting anybody, and goes back if it does not work |
+| `deploy/backup.py` | Encrypted backups at another company every night, and the way back |
+| `benchmarks/load.py` | Fifty people who use the service at the same time |
+
+### The ideas, in simple words
+
+**Fuzzing.** A program invents broken files and watches which lines of our code they reach. Files that reach something
+new are changed further. So it finds its way into corners that no human would think of.
+
+**Releasing without a pause.** The new version starts *next to* the old one. When it is healthy, the web server sends new
+visitors there. Only then does the old one stop, after finishing what it was doing. If the new one never gets healthy,
+nobody notices anything, because the old one was never touched.
+
+**One number per request.** Every request gets a random number that appears in its answer and in every line of the log
+that it causes, in the API and in the worker. One search then tells the whole story.
+
+**Alerts instead of staring.** Nobody looks at a dashboard all day. Prometheus checks simple rules every 15 seconds and
+sends a message to a phone if one of them breaks for more than a moment.
+
+### Decisions, and why
+
+- **Plain HTML, CSS and JavaScript.** The page has four screens. Without a framework there is nothing to build, no
+  packages with holes, and a strict rule for the browser: only scripts from the page itself may run.
+- **Guests.** Nobody creates an account to try a demo. A guest gets one without noticing, and it is deleted after a day.
+- **The web server's image contains one program and no operating system.** The usual image had five known holes, all of
+  them in programs that were not needed.
+- **Settings are mounted as folders, not as single files.** Git replaces files instead of changing them, and a container
+  would keep looking at the old one. A changed alert would never have arrived.
+- **GitHub's key can do exactly one thing** on the server: start the release script with the name of a commit. The script
+  checks that this commit is part of the main branch, because GitHub also hands out commits from strangers' copies.
+- **Backups at another company.** A backup on the same server burns with it.
+- **Every migration keeps the version before it working.** Otherwise, going back would be impossible.
+
+### What changed from the plan
+
+1. **Semgrep, Trivy and all other tools are pinned by fingerprint.** In March 2026, attackers
+   [got into Trivy itself](https://www.aquasec.com/blog/trivy-supply-chain-attack-what-you-need-to-know/) and moved its
+   version tags to a malicious version. A fingerprint cannot be moved.
+2. **The page is not made with React.** The plan allowed plain HTML, and it was enough.
+3. **Backups contain the files, too, not only the database.** Without the original image, a campaign cannot trace
+   anything.
+4. **Added:** guests, deleting an account, alerts on a phone, and automatic tests for releases, rollback and restore.
+
+### Problems found, and how they were solved
+
+| Problem | How it was found | Solution |
+| --- | --- | --- |
+| A JPEG that named a table which cannot exist crashed the program | Fuzzing, within seconds | A strict check of every number in the header, and the file is now a test |
+| The first fuzzer tried 23 million files in 40 seconds and found nothing | Too fast to be true: it could not see our code, so it never got past the first byte | Load the code in the way that lets the fuzzer watch it, and always print how much of it was reached |
+| Going back to an old version would have failed | Asking what happens if the new version has already changed the database | The old version accepts a newer database, and a test proves it |
+| Two of 700 uploads failed during a release | Eight simulated visitors during three releases | A stopping API still accepts connections for a tenth of a second. Now the web server stops sending visitors there first: 13,001 requests, no failure |
+| When the web server itself was replaced, the page was gone for four seconds | The same | It is replaced on its own now, which takes half a second, and only if its program has changed. New settings are loaded without a restart |
+| 40 large uploads at the same time crashed the API. An account was not even needed | Trying it | Check who is asking before reading the file, let the others wait, and give memory back at once. 150 uploads now need half of the memory |
+| One person could have used up the space of all guests for a whole day | My own load tests did exactly that | At most 40 guests per day from one address |
+| Jobs of deleted campaigns vanished from the statistics | Comparing the numbers with what had really happened | Jobs stay, without their results |
+| My own rule for the security scanner also complained about harmless code | Planting mistakes on purpose and counting | A narrower rule: three planted mistakes, three found, no false alarm |
+| Changing how passwords are hashed for the fuzzer broke nine other tests | Running everything together | The change only happens while fuzzing |
+
+Not every guess was right. When the API ran out of memory, I first blamed waiting connections, then errors that hold on
+to files. Both were wrong, and measurements showed it. In the end it was the C library, which keeps large blocks of
+memory for later.
+
+### Measured
+
+- **Fuzzing:** about nine million broken files after the fix, no crash.
+- **Releases:** four in a row with eight visitors, 13,001 requests, no failure, slowest answer 0.25 seconds. A release
+  takes about 25 seconds. A broken version is recognised after a minute, and the old one keeps working.
+- **Disaster:** all data deleted, service running again after 19 seconds, everything back 26 seconds later. A leak
+  was still traced to the right person.
+- **Fifty people at the same time:** 11,000 requests, no failure. 95% of all uploads were answered within 0.43 seconds and
+  everything else within 0.38. Each worker finished 72 jobs per minute (hiding a message in a photo of three megapixels).
+- **Large files:** 150 uploads of 25 MB at the same moment, all answered within 12 seconds.
+- **Accessibility:** the automatic audit (axe) finds no problem on any screen, in light and dark.
+- **Tests:** 678, of which 20 use the page in a real browser and 4 rehearse what happens on a server.
+
+### Known limits
+
+- The live demo is not online yet.
+- There is only one server. If it fails, the service is gone until the backup is restored.
+- Deleted data stays in encrypted backups for up to eight days.
+- Safari and Firefox were not tested, only Chrome.
