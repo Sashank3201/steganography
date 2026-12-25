@@ -30,7 +30,25 @@ REQUESTS = Histogram(
     buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10),
 )
 
-_RECENTLY = "finished_at > now() - interval '5 minutes'"
+_UNFINISHED = text("""
+    SELECT type, status, count(*) FROM jobs WHERE finished_at IS NULL GROUP BY type, status
+""")
+_OLDEST = text("""
+    SELECT extract(epoch FROM now() - min(created_at)) FROM jobs WHERE status = 'queued'
+""")
+_FINISHED = text("""
+    SELECT type, status, count(*) FROM jobs
+    WHERE finished_at > now() - interval '5 minutes' GROUP BY type, status
+""")
+_ERRORS = text("""
+    SELECT error->>'code', count(*) FROM jobs
+    WHERE finished_at > now() - interval '5 minutes' AND status = 'failed' GROUP BY 1
+""")
+_SECONDS = text("""
+    SELECT type, percentile_cont(ARRAY[0.5, 0.95])
+        WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+    FROM jobs WHERE finished_at > now() - interval '5 minutes' AND status = 'done' GROUP BY type
+""")
 
 
 class JobCollector(registries.Collector):
@@ -51,10 +69,7 @@ class JobCollector(registries.Collector):
         unfinished = GaugeMetricFamily(
             "steg_jobs", "Jobs that are waiting or running right now", labels=["type", "status"]
         )
-        rows = connection.execute(
-            text("SELECT type, status, count(*) FROM jobs WHERE finished_at IS NULL GROUP BY 1, 2")
-        )
-        counts = {(kind, status): count for kind, status, count in rows}
+        counts = {(kind, status): n for kind, status, n in connection.execute(_UNFINISHED)}
         for kind in JobType:
             for status in (JobStatus.QUEUED, JobStatus.RUNNING):
                 unfinished.add_metric([kind, status], counts.get((kind.value, status.value), 0))
@@ -63,24 +78,20 @@ class JobCollector(registries.Collector):
         oldest = GaugeMetricFamily(
             "steg_oldest_waiting_job_seconds", "For how long the first job in the queue has waited"
         )
-        age = "extract(epoch FROM now() - min(created_at))"
-        waiting = f"SELECT {age} FROM jobs WHERE status = 'queued'"  # noqa: S608 - no input
-        oldest.add_metric([], float(connection.scalar(text(waiting)) or 0))
+        oldest.add_metric([], float(connection.scalar(_OLDEST) or 0))
         yield oldest
 
         finished = GaugeMetricFamily(
             "steg_jobs_finished", "Jobs finished within five minutes", labels=["type", "status"]
         )
-        query = f"SELECT type, status, count(*) FROM jobs WHERE {_RECENTLY} GROUP BY 1, 2"  # noqa: S608
-        for kind, status, count in connection.execute(text(query)):
+        for kind, status, count in connection.execute(_FINISHED):
             finished.add_metric([kind, status], count)
         yield finished
 
         errors = GaugeMetricFamily(
             "steg_jobs_errors", "Why jobs failed within five minutes", labels=["code"]
         )
-        query = f"SELECT error->>'code', count(*) FROM jobs WHERE {_RECENTLY} AND status = 'failed' GROUP BY 1"  # noqa: E501, S608
-        for code, count in connection.execute(text(query)):
+        for code, count in connection.execute(_ERRORS):
             errors.add_metric([code], count)
         yield errors
 
@@ -89,14 +100,9 @@ class JobCollector(registries.Collector):
             "How long jobs took that finished within five minutes",
             labels=["type", "quantile"],
         )
-        for quantile in ("0.5", "0.95"):
-            query = (
-                f"SELECT type, percentile_cont({quantile}) WITHIN GROUP "  # noqa: S608
-                "(ORDER BY extract(epoch FROM finished_at - started_at)) "
-                f"FROM jobs WHERE {_RECENTLY} AND status = 'done' GROUP BY 1"
-            )
-            for kind, value in connection.execute(text(query)):
-                seconds.add_metric([kind, quantile], float(value))
+        for kind, (half, most) in connection.execute(_SECONDS):
+            seconds.add_metric([kind, "0.5"], float(half))
+            seconds.add_metric([kind, "0.95"], float(most))
         yield seconds
 
 

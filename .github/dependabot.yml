@@ -16,3 +16,6 @@ updates:
     directory: /deploy
     schedule: { interval: monthly }
     groups: { images: { patterns: ["*"] } }
+    ignore: # A new major version cannot read the data of the old one. That takes a planned move.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

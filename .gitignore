@@ -11,3 +11,6 @@ dist/
 benchmarks/.cache/
 tests/fuzz/.corpus/
 tests/fuzz/.found/
+/oom-*
+/crash-*
+/timeout-*
