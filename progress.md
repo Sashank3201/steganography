@@ -9,7 +9,7 @@ measured. Updated at the end of every phase.
 | 2. JPEG and robustness | Make a message survive JPEG recompression | Done, 22 Dec 2026 | Passed |
 | 3. Detector and benchmarks | Find hidden messages, measure how visible they are | Done, 24 Dec 2026 | Passed |
 | 4. Backend and leak tracing | An API that finds out who leaked an image | Done, 24 Dec 2026 | Passed |
-| 5. Hardening and launch | Fuzzing, monitoring, web page, live demo | Everything is built, 25 Dec 2026. The live demo needs a server and a domain name | Open: only the live demo is missing |
+| 5. Hardening and launch | Fuzzing, monitoring, web page, live demo | Done, 25 Dec 2026 | Passed |
 
 ---
 
@@ -452,9 +452,12 @@ How often a leak was traced to the right one of 20 recipients. Whenever that fai
 ## Phase 5: Hardening, deployment and launch
 
 **Exit check:** a stranger can open the live demo, trace a sample leak and understand the project from the README in
-five minutes. **Not passed yet, because the live demo is not on the internet.** That needs a rented server and a domain
-name. Everything else is done, and moving to a server was rehearsed from beginning to end. A test in a real browser
-plays the stranger: it opens the page and traces a leak without an account in a few seconds.
+five minutes. **Passed.** The live demo is at <https://who-leaked.vercel.app>. A test plays the stranger, on a computer of
+GitHub that has never seen the page: it opens it and traces a leak in less than 25 seconds, in three browsers. Reading the
+README takes four minutes. Whether it is also *clear* is something that only a real person can tell.
+
+The live demo runs without a server, see below. Moving the complete system to a server is finished as well, and was
+rehearsed from beginning to end.
 
 ### What was built
 
@@ -470,6 +473,8 @@ plays the stranger: it opens the page and traces a leak without an account in a 
 | `deploy/release.py` | Puts a new version live without interrupting anybody, and goes back if it does not work |
 | `deploy/backup.py` | Encrypted backups at another company every night, and the way back |
 | `benchmarks/load.py` | Fifty people who use the service at the same time |
+| `standalone/` | The same page without a server: the engine runs in the visitor's browser. This is the live demo |
+| `.github/workflows/demo.yml` | Visits the live demo every Monday and traces a leak |
 
 ### The ideas, in simple words
 
@@ -486,6 +491,10 @@ that it causes, in the API and in the worker. One search then tells the whole st
 **Alerts instead of staring.** Nobody looks at a dashboard all day. Prometheus checks simple rules every 15 seconds and
 sends a message to a phone if one of them breaks for more than a moment.
 
+**A demo without a server.** Browsers understand a second language next to JavaScript: WebAssembly. Other programs can be
+translated into it, even Python itself, together with NumPy and OpenCV. So the page loads our engine once, and from then
+on the visitor's own computer does the work. The web host only has to hand out files, and that costs nothing.
+
 ### Decisions, and why
 
 - **Plain HTML, CSS and JavaScript.** The page has four screens. Without a framework there is nothing to build, no
@@ -499,6 +508,11 @@ sends a message to a phone if one of them breaks for more than a moment.
   checks that this commit is part of the main branch, because GitHub also hands out commits from strangers' copies.
 - **Backups at another company.** A backup on the same server burns with it.
 - **Every migration keeps the version before it working.** Otherwise, going back would be impossible.
+- **The live demo runs in the browser.** There was no server for it, and eleven programs do not fit into anything that is
+  free. A page made of files is always awake, cannot be overloaded, and never sees the pictures of its visitors.
+- **Both versions share one page.** It only knows five functions: mark copies, trace a leak, hide, read, and check. One
+  file asks the server for them, the other one does the work itself. So the same tests check both.
+- **Vercel hosts it,** because it also sends our security headers. GitHub Pages cannot do that.
 
 ### What changed from the plan
 
@@ -509,6 +523,8 @@ sends a message to a phone if one of them breaks for more than a moment.
 3. **Backups contain the files, too, not only the database.** Without the original image, a campaign cannot trace
    anything.
 4. **Added:** guests, deleting an account, alerts on a phone, and automatic tests for releases, rollback and restore.
+5. **The live demo needs no server.** The plan was a small rented one with a domain name. That way is still open, but
+   nothing depends on it anymore.
 
 ### Problems found, and how they were solved
 
@@ -525,6 +541,8 @@ sends a message to a phone if one of them breaks for more than a moment.
 | My own rule for the security scanner also complained about harmless code | Planting mistakes on purpose and counting | A narrower rule: three planted mistakes, three found, no false alarm |
 | Every release left almost a gigabyte on the server for a week. Ten pushes a day would have filled a small disk | Working out how big the disk has to be | Only the last two versions stay, and the test of the releases counts them |
 | Changing how passwords are hashed for the fuzzer broke nine other tests | Running everything together | The change only happens while fuzzing |
+| Without a server, hiding a message failed | The same tests as for the version with a server | The library that turns passwords into keys needs threads, and the browser has none here. Another library gets the same result without them, and a test compares the two |
+| Without a server, marking a photo from a phone took 27 seconds and 900 MB of memory | Trying one with 12 megapixels instead of a small sample | Nearly all of the time went into compressing PNG files. A lighter setting is more than three times faster and makes them 1 to 4% larger. Pictures above 4 megapixels are made smaller first. Now it takes 5 seconds |
 
 Not every guess was right. When the API ran out of memory, I first blamed waiting connections, then errors that hold on
 to files. Both were wrong, and measurements showed it. In the end it was the C library, which keeps large blocks of
@@ -540,12 +558,15 @@ memory for later.
 - **Fifty people at the same time:** 11,000 requests, no failure. 95% of all uploads were answered within 0.43 seconds and
   everything else within 0.38. Each worker finished 72 jobs per minute (hiding a message in a photo of three megapixels).
 - **Large files:** 150 uploads of 25 MB at the same moment, all answered within 12 seconds.
+- **Without a server:** the first visit loads 30 MB. Five marked copies of the sample take 2.3 seconds, the first leak is
+  traced after 3.3, and every further one after 1.3. Three copies of a phone's photo take 5 seconds, and 20 copies 27.
 - **Accessibility:** the automatic audit (axe) finds no problem on any screen, in light and dark.
 - **Tests:** 678, of which 20 use the page in a real browser and 4 rehearse what happens on a server.
 
 ### Known limits
 
-- The live demo is not online yet.
+- The live demo has no accounts, no API and no dashboard. It turns JPEG files into PNG, makes large pictures smaller, and
+  can only read and check PNG files.
 - There is only one server. If it fails, the service is gone until the backup is restored.
 - Deleted data stays in encrypted backups for up to eight days.
 - The page is tested in Chrome, Firefox and the engine of Safari, but not on a real phone.
