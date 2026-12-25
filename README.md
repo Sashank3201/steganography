@@ -3,7 +3,7 @@
 **Hides encrypted data in images that survives JPEG recompression, and traces leaked images back to the recipient.**
 Built from scratch in Python, together with the detector that attacks it.
 
-![Somebody leaks a page, crops, shrinks, compresses, turns and blackens it, and is still found](docs/images/demo.gif)
+[![Somebody leaks a page, crops, shrinks, compresses, turns and blackens it, and is still found](docs/images/demo.gif)](https://who-leaked.vercel.app)
 
 Five people get the same confidential page. Every copy carries an invisible mark of its own. One leaks, and the service
 finds out whose copy it was, even after all of this.

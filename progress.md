@@ -543,6 +543,8 @@ on the visitor's own computer does the work. The web host only has to hand out f
 | Changing how passwords are hashed for the fuzzer broke nine other tests | Running everything together | The change only happens while fuzzing |
 | Without a server, hiding a message failed | The same tests as for the version with a server | The library that turns passwords into keys needs threads, and the browser has none here. Another library gets the same result without them, and a test compares the two |
 | Without a server, marking a photo from a phone took 27 seconds and 900 MB of memory | Trying one with 12 megapixels instead of a small sample | Nearly all of the time went into compressing PNG files. A lighter setting is more than three times faster and makes them 1 to 4% larger. Pictures above 4 megapixels are made smaller first. Now it takes 5 seconds |
+| Tracing a leak needed 950 MB of memory in the browser, too much for some phones | Watching the memory of the sample | Half as many pixels are searched for features. That alone would have lost pages of text that are only a small part of a 4K screenshot (1 found instead of 10), so leaks that are larger than the original get a closer look. The whole benchmark was repeated: every kind of leak is found exactly as often as before |
+| The first update of the live demo would have failed | Pressing "Redeploy" right after publishing | Vercel had stored the command of my very first attempt. Corrected, and tried again |
 
 Not every guess was right. When the API ran out of memory, I first blamed waiting connections, then errors that hold on
 to files. Both were wrong, and measurements showed it. In the end it was the C library, which keeps large blocks of
@@ -559,9 +561,9 @@ memory for later.
   everything else within 0.38. Each worker finished 72 jobs per minute (hiding a message in a photo of three megapixels).
 - **Large files:** 150 uploads of 25 MB at the same moment, all answered within 12 seconds.
 - **Without a server:** the first visit loads 30 MB. Five marked copies of the sample take 2.3 seconds, the first leak is
-  traced after 3.3, and every further one after 1.3. Three copies of a phone's photo take 5 seconds, and 20 copies 27.
+  traced after 2.8, and every further one after 1.3. Three copies of a phone's photo take 5 seconds, and 20 copies 27.
 - **Accessibility:** the automatic audit (axe) finds no problem on any screen, in light and dark.
-- **Tests:** 678, of which 20 use the page in a real browser and 4 rehearse what happens on a server.
+- **Tests:** 693, of which 22 use the page in a real browser and 4 rehearse what happens on a server.
 
 ### Known limits
 
