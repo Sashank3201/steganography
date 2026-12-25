@@ -10,6 +10,7 @@ from service import files
 from service.backend import Backend
 from service.db.models import File, Job
 from service.errors import ServiceError
+from service.worker.reports import describe_analysis
 
 
 def load(backend: Backend, file_id: UUID | None) -> bytes:
@@ -51,11 +52,4 @@ def extract_message(backend: Backend, job: Job) -> dict[str, Any]:
 
 
 def analyze_image(backend: Backend, job: Job) -> dict[str, Any]:
-    report = analyze(load(backend, job.input_file_id))
-    return {
-        "suspicion": report.suspicion,
-        "checks": [
-            {"name": check.name, "suspicion": check.suspicion, "finding": check.finding}
-            for check in report.checks
-        ],
-    }
+    return describe_analysis(analyze(load(backend, job.input_file_id)))

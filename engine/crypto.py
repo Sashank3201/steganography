@@ -3,6 +3,7 @@
 Every primitive comes from an audited library. This module only wires them together.
 """
 
+import sys
 import unicodedata
 from dataclasses import dataclass, field
 
@@ -10,6 +11,7 @@ import numpy as np
 from argon2.low_level import Type, hash_secret_raw
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 from cryptography.hazmat.primitives.kdf.hkdf import HKDFExpand
 from numpy.typing import NDArray
 
@@ -51,10 +53,20 @@ def check_password_strength(password: str) -> None:
         raise WeakPasswordError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.")
 
 
-def derive_keys(password: str, salt: bytes) -> MessageKeys:
-    """Stretch the password with Argon2id, then split the result into one key per purpose."""
-    master = hash_secret_raw(
-        secret=_normalize(password).encode(),
+def _stretch(password: bytes, salt: bytes) -> bytes:
+    if sys.platform == "emscripten":
+        # Browsers have no threads, and argon2-cffi cannot do without. This one computes the lanes
+        # one after the other, with the same result.
+        slow = Argon2id(
+            salt=salt,
+            length=KEY_SIZE,
+            iterations=ARGON2_ITERATIONS,
+            lanes=ARGON2_LANES,
+            memory_cost=ARGON2_MEMORY_KIB,
+        )
+        return slow.derive(password)
+    return hash_secret_raw(
+        secret=password,
         salt=salt,
         time_cost=ARGON2_ITERATIONS,
         memory_cost=ARGON2_MEMORY_KIB,
@@ -62,6 +74,11 @@ def derive_keys(password: str, salt: bytes) -> MessageKeys:
         hash_len=KEY_SIZE,
         type=Type.ID,
     )
+
+
+def derive_keys(password: str, salt: bytes) -> MessageKeys:
+    """Stretch the password with Argon2id, then split the result into one key per purpose."""
+    master = _stretch(_normalize(password).encode(), salt)
 
     def expand(purpose: str) -> bytes:
         return HKDFExpand(hashes.SHA256(), KEY_SIZE, f"steg/v1/{purpose}".encode()).derive(master)

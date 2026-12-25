@@ -7,7 +7,13 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDFExpand
 from hypothesis import given
 from hypothesis import strategies as st
 
-from engine.crypto import MIN_PASSWORD_LENGTH, SlotPicker, check_password_strength, derive_keys
+from engine.crypto import (
+    MIN_PASSWORD_LENGTH,
+    SALT_SIZE,
+    SlotPicker,
+    check_password_strength,
+    derive_keys,
+)
 from engine.errors import CapacityError, WeakPasswordError
 
 SALT = bytes(range(16))
@@ -128,3 +134,13 @@ def test_taking_more_than_is_free_is_rejected() -> None:
 
     with pytest.raises(CapacityError):
         picker.take(bytes(32), 7)
+
+
+def test_browsers_get_the_same_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """They need another library for it, and the messages have to stay readable everywhere."""
+    here = derive_keys("correct horse battery", bytes(SALT_SIZE))
+
+    monkeypatch.setattr("sys.platform", "emscripten")
+    monkeypatch.delattr("engine.crypto.hash_secret_raw")
+
+    assert derive_keys("correct horse battery", bytes(SALT_SIZE)) == here

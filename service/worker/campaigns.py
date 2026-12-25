@@ -7,16 +7,13 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from engine.watermark.marks import Original
-from engine.watermark.tracing import Score, check_copy, trace
+from engine.watermark.tracing import check_copy, trace
 from service import files
 from service.backend import Backend
 from service.db.models import Campaign, File, Job, Recipient, TraceResult
 from service.errors import ServiceError
+from service.worker.reports import Person, describe_trace
 from service.worker.stego import load
-
-# The formula often gives far smaller numbers. But at some point, a mix-up of files or a stolen
-# copy becomes more likely than chance, and the number would promise more than it can keep.
-_SMALLEST_PROBABILITY = 1e-12
 
 
 def mark_copies(backend: Backend, job: Job) -> dict[str, Any]:
@@ -42,27 +39,15 @@ def mark_copies(backend: Backend, job: Job) -> dict[str, Any]:
 
 def trace_leak(backend: Backend, job: Job) -> dict[str, Any]:
     campaign, key = _open_campaign(backend, job.campaign_id)
-    recipients = {int.from_bytes(recipient.mark): recipient for recipient in campaign.recipients}
-    leak = load(backend, job.input_file_id)
-    result = trace(Original(load(backend, campaign.original_file_id)), leak, key, list(recipients))
-
-    matches = [_describe(recipients[score.mark_id], score) for score in result.matches]
-    others = [score for score in result.scores if not score.is_match]
-    best = result.matches[0] if matches else None
-    details = {
-        "summary": _summary([match["recipient"] for match in matches]),
-        "best_match": matches[0] if matches else None,
-        "other_matches": matches[1:],
-        "runner_up_score": _share(others[0].strength) if others else None,
-        "false_match_probability": (
-            max(best.false_match_probability, _SMALLEST_PROBABILITY) if best else None
-        ),
-        "visible": _share(result.visible),
-        "scores": [
-            {"recipient": recipients[score.mark_id].label, "score": _share(score.strength)}
-            for score in result.scores
-        ],
+    people = {
+        int.from_bytes(recipient.mark): Person(str(recipient.id), recipient.label)
+        for recipient in campaign.recipients
     }
+    leak = load(backend, job.input_file_id)
+    result = trace(Original(load(backend, campaign.original_file_id)), leak, key, list(people))
+
+    details = describe_trace(result, people)
+    best = details["best_match"]
     with backend.sessions.begin() as session:
         suspect = session.get(File, job.input_file_id)
         session.add(
@@ -70,8 +55,8 @@ def trace_leak(backend: Backend, job: Job) -> dict[str, Any]:
                 campaign_id=campaign.id,
                 suspect_file_id=suspect.id if suspect else None,
                 suspect_sha256=suspect.sha256 if suspect else "",
-                best_recipient_id=recipients[best.mark_id].id if best else None,
-                score=_share(best.strength) if best else None,
+                best_recipient_id=UUID(best["recipient_id"]) if best else None,
+                score=best["score"] if best else None,
                 false_match_probability=details["false_match_probability"],
                 details=details,
             )
@@ -94,23 +79,3 @@ def _open_campaign(backend: Backend, campaign_id: UUID | None) -> tuple[Campaign
 
 def _campaign_gone() -> ServiceError:
     return ServiceError(410, "campaign_gone", "The campaign was deleted in the meantime.")
-
-
-def _describe(recipient: Recipient, score: Score) -> dict[str, Any]:
-    return {
-        "recipient": recipient.label,
-        "recipient_id": str(recipient.id),
-        "score": _share(score.strength),
-    }
-
-
-def _share(value: float) -> float:
-    return round(min(max(value, 0.0), 1.0), 2)
-
-
-def _summary(labels: list[str]) -> str:
-    if not labels:
-        return "No reliable match."
-    if len(labels) == 1:
-        return f"This was made from the copy of {labels[0]}."
-    return f"This was blended from the copies of {', '.join(labels[:-1])} and {labels[-1]}."
