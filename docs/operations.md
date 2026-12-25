@@ -4,10 +4,28 @@ How to put the service on the internet, and how to look after it. All of it was 
 system, and [a test](../tests/server/test_server.py) repeats the releases, the rollback and the restore on every push.
 Only one thing could not be tried without a real domain name: getting a real certificate for it.
 
-## Set it up
+## Choose a server
 
-You need a domain name and a server with Ubuntu 24.04, 2 processor cores and at least 4 GB of memory. Any provider will
-do. With less than 8 GB, the script below lets only one job run at a time, because the largest images need up to 1.7 GB.
+You need a **virtual server**, also called VPS, VM or Droplet: a small computer in a data centre that is always on and
+that belongs to you alone. Normal web hosting, or a service such as Vercel, is not enough, because this project consists
+of eleven programs that run all the time.
+
+| | Good | At least | Why |
+| --- | --- | --- | --- |
+| Processor | 4 cores, Intel or AMD | 2 cores | Every worker keeps one core busy. **Not ARM** (Ampere, Graviton): a library that reads JPEG files does not exist for it |
+| Memory | 8 GB | 4 GB | The service needs about 2 GB, and the largest images up to 1.7 GB each |
+| Disk | 80 GB | 40 GB | 10 GB for the system and the programs, up to 5 for the files of guests, and up to 2 for every account |
+| System | Ubuntu 24.04 | the same | The script below is made for it |
+| Address | A public IPv4 address | the same | The service only answers on IPv4 |
+| Login | An SSH key | the same | Passwords can be guessed, and all day long somebody tries |
+
+- **Place:** near the people who will visit it. Then every answer is faster.
+- **Firewall:** some providers have one of their own. Open the ports 22, 80 and 443 there, or nobody gets through.
+- **Small servers:** with less than 8 GB, the script below lets only one job run at a time, and adds 2 GB of swap.
+
+You also need a **domain name**, because HTTPS needs a name, not only an address.
+
+## Set it up
 
 1. **Point the name to the server.** Where you bought the domain, add an `A` record with the address of the server.
    Leave out the `AAAA` record: the service only answers on IPv4, because Docker would hide the addresses of IPv6

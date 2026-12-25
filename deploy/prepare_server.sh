@@ -15,6 +15,11 @@ if [[ $EUID -ne 0 ]]; then
   echo "Please start this with sudo."
   exit 1
 fi
+if [[ $(uname -m) != x86_64 ]]; then
+  echo "This server has an ARM processor. Please rent one with a processor from Intel or AMD. One of"
+  echo "the libraries that read JPEG files only exists for those."
+  exit 1
+fi
 cd "$(dirname "$(realpath "$0")")"
 home=$(realpath ..)
 say() { printf '\n== %s\n' "$*"; }
@@ -56,9 +61,19 @@ fi
 usermod --append --groups docker deploy
 chown --recursive deploy:deploy "$home"
 sudo -u deploy python3 create_env.py
-if (($(awk '/MemTotal/ {print $2}' /proc/meminfo) < 7000000)) && ! grep -q "^WORKERS=" .env; then
-  # Two of the largest images at the same time would need more memory than a small server has.
-  printf 'WORKERS=1\nWORKER_MEMORY=2g\n' >> .env
+if (($(awk '/MemTotal/ {print $2}' /proc/meminfo) < 7000000)); then
+  if ! grep -q "^WORKERS=" .env; then
+    # Two of the largest images at the same time would need more memory than a small server has.
+    printf 'WORKERS=1\nWORKER_MEMORY=2g\n' >> .env
+  fi
+  if [[ -z $(swapon --show) ]]; then
+    # Some room on the disk to fall back on, because two versions run side by side in a release.
+    fallocate --length 2G /swapfile
+    chmod 600 /swapfile
+    mkswap /swapfile > /dev/null
+    swapon /swapfile
+    echo "/swapfile none swap sw 0 0" >> /etc/fstab
+  fi
 fi
 for line in "SITE=$site" "COMPOSE_FILE=compose.yaml:compose.prod.yaml"; do
   if grep -q "^${line%%=*}=" .env; then

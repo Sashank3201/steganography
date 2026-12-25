@@ -136,6 +136,10 @@ def test_a_new_version_replaces_the_old_one(server: Server, first: str) -> None:
 def test_a_broken_version_never_gets_a_visitor(server: Server, first: str) -> None:
     good = server.publish("good")
     assert server.script("release.py", good)[0] == 0
+    # A version takes almost a gigabyte, so only this one and the one before may still be there.
+    versions = run("docker", "image", "ls", "--format", "{{.Tag}}", f"{REGISTRY}/steg-platform")
+    assert good in versions.split()
+    assert len(versions.split()) == 2
     crash = "USER root\nRUN echo 'raise RuntimeError' >> $(find /app -path '*service/api/app.py')"
 
     bad = server.publish("bad", f"{crash}\nUSER steg")

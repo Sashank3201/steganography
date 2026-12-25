@@ -68,9 +68,7 @@ def release(commit: str, only_forward: bool) -> None:
         go_live(before)
         raise ReleaseError(f"{error}\nVersion {before[:7]} is still live.") from error
     say(f"Version {commit[:7]} is live.")
-    # Old versions of our own images. Those of the last days stay, in case we want to go back.
-    label = "label=org.opencontainers.image.source"
-    run("docker", "image", "prune", "--all", "--force", "--filter", label, "--filter", "until=168h")
+    remove_old_versions(keep=(commit, before))
 
 
 def go_live(commit: str) -> None:
@@ -139,6 +137,14 @@ def wait_until_healthy(containers: list[str]) -> None:
             break  # It crashes when it starts, or it does not answer.
         time.sleep(1)
     raise ReleaseError("It does not get healthy.")
+
+
+def remove_old_versions(keep: tuple[str | None, ...]) -> None:
+    """Free the disk. A version takes almost a gigabyte, so only the one before this may stay."""
+    image = compose("ps", "--format", "{{.Image}}", "api").rpartition(":")[0]
+    for version in run("docker", "image", "ls", "--format", "{{.Tag}}", image).split():
+        if version not in keep:
+            run("docker", "image", "rm", f"{image}:{version}")
 
 
 def visit(site: str) -> None:
