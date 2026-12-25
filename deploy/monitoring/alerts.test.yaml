@@ -1,0 +1,62 @@
+# Run with: promtool test rules alerts.test.yaml
+rule_files: [alerts.yaml]
+evaluation_interval: 15s
+
+tests:
+  - name: Nothing happens while everything works
+    interval: 15s
+    input_series:
+      - { series: 'up{job="api"}', values: 1x80 }
+      - { series: steg_database_reachable, values: 1x80 }
+      - { series: 'steg_request_seconds_count{status="200"}', values: 0+100x80 }
+      - { series: 'steg_request_seconds_count{status="503"}', values: 0+1x80 }
+      - { series: steg_oldest_waiting_job_seconds, values: 0+1x80 }
+      - { series: 'steg_jobs_errors{code="no_message"}', values: 20x80 }
+    alert_rule_test:
+      - { eval_time: 20m, alertname: ApiDown }
+      - { eval_time: 20m, alertname: DatabaseDown }
+      - { eval_time: 20m, alertname: ManyErrors }
+      - { eval_time: 20m, alertname: QueueBacksUp }
+      - { eval_time: 20m, alertname: JobsBreak }
+
+  - name: Every kind of trouble is noticed
+    interval: 15s
+    input_series:
+      - { series: 'up{job="api"}', values: 0x80 }
+      - { series: steg_database_reachable, values: 0x80 }
+      - { series: 'steg_request_seconds_count{status="200"}', values: 0+9x80 }
+      - { series: 'steg_request_seconds_count{status="503"}', values: 0+1x80 }
+      - { series: steg_oldest_waiting_job_seconds, values: 0+15x80 }
+      - { series: 'steg_jobs_errors{code="internal_error"}', values: 2x80 }
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels: { job: api }
+            exp_annotations: { summary: The API does not answer. }
+      - eval_time: 20m
+        alertname: DatabaseDown
+        exp_alerts:
+          - exp_annotations: { summary: The API cannot reach its database. }
+      - eval_time: 20m
+        alertname: ManyErrors
+        exp_alerts:
+          - exp_annotations: { summary: 10% of all requests fail. }
+      - eval_time: 20m
+        alertname: QueueBacksUp
+        exp_alerts:
+          - exp_annotations:
+              summary: The first job in the queue has been waiting for 20m 0s.
+      - eval_time: 20m
+        alertname: JobsBreak
+        exp_alerts:
+          - exp_annotations: { summary: 2 jobs broke within five minutes. The log says where. }
+
+  - name: A short hiccup is nobody's business
+    interval: 15s
+    input_series:
+      - { series: 'up{job="api"}', values: 1x20 0x2 1x20 }
+      - { series: steg_oldest_waiting_job_seconds, values: 0x10 150x4 0x20 }
+    alert_rule_test:
+      - { eval_time: 5m45s, alertname: ApiDown }
+      - { eval_time: 3m45s, alertname: QueueBacksUp }

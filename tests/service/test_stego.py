@@ -207,10 +207,11 @@ def test_unexpected_failures_are_reported_without_details(
     job = hide(alice, upload(alice, PHOTO))
 
     assert (job["status"], job["error"]["code"]) == ("failed", code)
-    assert "eagle" not in str(job) + caplog.text
+    assert "eagle" not in str(job) + str([vars(record) for record in caplog.records])
     if code == "internal_error":
-        assert type(error).__name__ in caplog.text
-        assert "in embed_message" in caplog.text
+        (place,) = [vars(line)["error"] for line in caplog.records if "error" in vars(line)]
+        assert type(error).__name__ in place
+        assert "in embed_message" in place
 
 
 def test_nobody_sees_or_uses_what_belongs_to_others(alice: TestClient, bob: TestClient) -> None:

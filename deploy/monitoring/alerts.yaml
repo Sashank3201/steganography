@@ -1,0 +1,35 @@
+# Something worth waking up for. Each rule has a test in alerts.test.yaml.
+groups:
+  - name: steg
+    rules:
+      - alert: ApiDown
+        expr: up{job="api"} == 0
+        for: 1m
+        annotations:
+          summary: The API does not answer.
+
+      - alert: DatabaseDown
+        expr: steg_database_reachable == 0
+        for: 1m
+        annotations:
+          summary: The API cannot reach its database.
+
+      - alert: ManyErrors
+        expr: >-
+          sum(rate(steg_request_seconds_count{status=~"5.."}[5m]))
+          / sum(rate(steg_request_seconds_count[5m])) > 0.05
+        for: 5m
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of all requests fail."
+
+      - alert: QueueBacksUp
+        expr: steg_oldest_waiting_job_seconds > 120
+        for: 2m
+        annotations:
+          summary: The first job in the queue has been waiting for {{ $value | humanizeDuration }}.
+
+      - alert: JobsBreak # Not counting those that fail because of what somebody sent.
+        expr: sum(steg_jobs_errors{code=~"internal_error|interrupted|timeout"}) > 0
+        for: 1m
+        annotations:
+          summary: "{{ $value }} jobs broke within five minutes. The log says where."

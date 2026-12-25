@@ -124,15 +124,17 @@ class Job(Base):
     status: Mapped[JobStatus] = mapped_column(default=JobStatus.QUEUED)
     input_file_id: Mapped[UUID | None] = mapped_column(ForeignKey("files.id", ondelete="SET NULL"))
     campaign_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("campaigns.id", ondelete="CASCADE"), index=True
+        ForeignKey("campaigns.id", ondelete="SET NULL"), index=True
     )
     options: Mapped[dict[str, Any]] = mapped_column(default=dict)
     """Never passwords or messages. Those only pass through memory (see vault.py)."""
     result: Mapped[dict[str, Any] | None]
     error: Mapped[dict[str, Any] | None]
+    request_id: Mapped[str | None] = mapped_column(String(32))
+    """Which request started this job, to find both in the log."""
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     started_at: Mapped[datetime | None]
-    finished_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None] = mapped_column(index=True)
 
 
 class Campaign(Base):

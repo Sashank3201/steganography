@@ -9,7 +9,7 @@ from fastapi import APIRouter
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from service import queue
+from service import logs, queue
 from service.api.common import ERRORS, Account, AccountDep, BackendDep, owned, record
 from service.api.once import Attempt, answer_once
 from service.api.schemas import JobAnswer
@@ -63,6 +63,7 @@ def add(
     if (active or 0) >= backend.settings.max_active_jobs:
         message = "You have too many unfinished jobs. Wait until some of them are done."
         raise ServiceError(429, "too_many_jobs", message, headers={"Retry-After": "10"})
+    job.request_id = logs.request_id.get()
     session.add(job)
     session.flush()
     session.refresh(job)

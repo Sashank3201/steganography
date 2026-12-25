@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from engine.crypto import KEY_SIZE, MARK_ID_SIZE
@@ -46,6 +46,7 @@ from service.db.models import (
     CampaignStatus,
     File,
     Job,
+    JobStatus,
     JobType,
     Recipient,
     TraceResult,
@@ -136,6 +137,16 @@ def delete_campaign(campaign_id: UUID, account: AccountDep, backend: BackendDep,
         copies = [recipient.marked_file for recipient in campaign.recipients]
         belongings = [campaign.original, *(copy for copy in copies if copy)]
         record(session, "campaign.deleted", ip, account.id, campaign)
+        # Its jobs stay for the statistics, but nothing of what they found.
+        of_campaign = update(Job).where(Job.campaign_id == campaign.id)
+        session.execute(of_campaign.values(result=None))
+        session.execute(
+            of_campaign.where(Job.finished_at.is_(None)).values(
+                status=JobStatus.FAILED,
+                error={"code": "campaign_gone", "message": "The campaign was deleted."},
+                finished_at=func.now(),
+            )
+        )
         session.delete(campaign)
         # If the service stops before the files are gone, upkeep deletes them as expired.
         ids = [file.id for file in belongings]

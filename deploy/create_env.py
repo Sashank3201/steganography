@@ -18,7 +18,7 @@ def main() -> None:
         f"MASTER_KEY={base64.b64encode(secrets.token_bytes(32)).decode()}",
         *(
             f"{name}_PASSWORD={secrets.token_urlsafe(24)}"
-            for name in ("DATABASE", "QUEUE", "STORAGE")
+            for name in ("DATABASE", "QUEUE", "STORAGE", "GRAFANA")
         ),
     ]
     try:

@@ -263,6 +263,12 @@ def test_nothing_is_left_of_a_deleted_campaign(alice: TestClient, backend: Backe
     left = everything_in(backend)
     assert "Law firm" not in left
     assert "Q3 report" not in left
+    # The jobs stay for the statistics, but without anything that was in them.
+    with backend.sessions.begin() as session:
+        assert {(job.type, job.status, job.result) for job in session.query(Job)} == {
+            ("mark", "done", None),
+            ("trace", "done", None),
+        }
     # What was uploaded separately stays until it expires, and the audit log stays for good.
     assert {file["id"] for file in _files(backend)} == uploads
     assert "campaign.deleted" in left
@@ -388,6 +394,8 @@ def test_a_campaign_can_be_deleted_while_its_copies_are_made(
 
     assert error_of(alice.get(path)) == "not_found"
     assert len(_files(backend)) == 1  # Only the upload, which will expire.
+    job = alice.get(f"/v1/jobs/{campaign['job_id']}").json()
+    assert (job["status"], job["error"]["code"]) == ("failed", "campaign_gone")
 
 
 def test_a_job_of_a_deleted_campaign_ends_quietly(

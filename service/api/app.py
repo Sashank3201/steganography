@@ -13,8 +13,9 @@ from redis.exceptions import RedisError
 from sqlalchemy.exc import OperationalError as DatabaseError
 from starlette.exceptions import HTTPException
 
+from service import logs
 from service.api import accounts, audit, campaigns, files, jobs, stego
-from service.api.middleware import AddHeaders, LimitSize
+from service.api.middleware import AddHeaders, LimitSize, Observe
 from service.backend import Backend
 from service.errors import ServiceError
 from service.settings import Settings
@@ -33,7 +34,9 @@ _CODES = {404: "not_found", 405: "method_not_allowed", 413: "too_large"}
 
 
 def create_app(backend: Backend | None = None) -> FastAPI:
-    backend = backend or Backend.connect(Settings())
+    if backend is None:  # The real thing, not a test.
+        logs.configure()
+        backend = Backend.connect(Settings())
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -44,6 +47,7 @@ def create_app(backend: Backend | None = None) -> FastAPI:
     app.state.backend = backend
     app.add_middleware(LimitSize, max_upload_bytes=2 * backend.settings.max_upload_bytes)
     app.add_middleware(AddHeaders)
+    app.add_middleware(Observe)
     for part in (accounts, files, stego, campaigns, jobs, audit):
         app.include_router(part.router)
 
@@ -87,6 +91,9 @@ def _on_outage(request: Request, error: Exception) -> JSONResponse:
     return _error(503, "unavailable", message, {"Retry-After": "60"})
 
 
-def _on_bug(_: Request, __: Exception) -> JSONResponse:
-    # The server writes the details to its log. They are nobody else's business.
-    return _error(500, "internal_error", "Something went wrong on our side.")
+def _on_bug(_: Request, error: Exception) -> JSONResponse:
+    """Keep the details for the log, but give the user something to refer to."""
+    request_id = logs.request_id.get() or ""
+    _log.error("Unexpected error", extra={"error": logs.describe(error)})
+    message = f"Something went wrong on our side. If you report it, mention {request_id}."
+    return _error(500, "internal_error", message, {"X-Request-ID": request_id})

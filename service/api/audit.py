@@ -1,8 +1,10 @@
 """What happened in an account, and whether the service is well."""
 
 from fastapi import APIRouter, Response
+from prometheus_client import CONTENT_TYPE_LATEST
 from sqlalchemy import select, text
 
+from service.api import metrics
 from service.api.common import ERRORS, AccountDep, BackendDep, PagingDep, page
 from service.api.schemas import AuditLogAnswer, Json, Page
 from service.db.models import AuditLog
@@ -42,3 +44,9 @@ def health(backend: BackendDep, response: Response) -> dict[str, str]:
     if set(state.values()) != {"ok"}:
         response.status_code = 503
     return state
+
+
+@router.get("/metrics", include_in_schema=False)
+def get_metrics(backend: BackendDep) -> Response:
+    """Numbers for Prometheus. The proxy in front of the API must not let anybody else see them."""
+    return Response(metrics.export(backend.engine), media_type=CONTENT_TYPE_LATEST)

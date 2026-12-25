@@ -7,8 +7,9 @@ from functools import cache
 from uuid import UUID
 
 import cv2
+from celery.signals import setup_logging
 
-from service import queue
+from service import logs, queue
 from service.backend import Backend
 from service.settings import Settings
 from service.worker.run import run
@@ -19,6 +20,12 @@ from service.worker.upkeep import look_after
 cv2.setNumThreads(1)
 
 app = queue.connect(Settings())
+
+
+@setup_logging.connect
+def _log_as_json(**_: object) -> None:
+    """Celery leaves the log alone if somebody else takes care of it."""
+    logs.configure()
 
 
 @cache

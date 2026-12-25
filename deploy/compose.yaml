@@ -7,7 +7,7 @@ x-ours: &ours # What everything that runs our code has in common.
   build:
     context: ..
     dockerfile: deploy/Dockerfile
-  environment:
+  environment: &environment
     STEG_MASTER_KEY: ${MASTER_KEY:?Create the secrets first with "python3 deploy/create_env.py"}
     STEG_DATABASE_URL: postgresql+psycopg://steg:${DATABASE_PASSWORD}@database/steg
     STEG_REDIS_URL: redis://:${QUEUE_PASSWORD}@queue/0
@@ -28,7 +28,12 @@ x-ours: &ours # What everything that runs our code has in common.
 services:
   api:
     <<: *ours
-    command: uvicorn --factory service.api.app:create_app --host 0.0.0.0 --port 8000 --workers 2
+    command: >-
+      uvicorn --factory service.api.app:create_app --host 0.0.0.0 --port 8000 --workers 2
+      --no-access-log
+    environment:
+      <<: *environment
+      PROMETHEUS_MULTIPROC_DIR: /tmp/metrics # Where both processes add up their numbers.
     ports: ["127.0.0.1:${PORT:-8000}:8000"]
     networks: [inside, outside]
     mem_limit: 1g
@@ -115,6 +120,59 @@ services:
       interval: 2s
       retries: 30
 
+  prometheus: # Collects numbers from the API every 15 seconds and checks them for alerts.
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    command: >-
+      --config.file=/etc/prometheus/prometheus.yaml --storage.tsdb.path=/prometheus
+      --storage.tsdb.retention.time=30d --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - ./monitoring/alerts.yaml:/etc/prometheus/alerts.yaml:ro
+      - metrics:/prometheus
+    read_only: true
+    cap_drop: [ALL]
+    networks: [inside]
+    mem_limit: 512m
+    restart: unless-stopped
+
+  alertmanager: # Sends alerts to a phone. It is the only part that has to reach the internet.
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    # Its settings can only read the address from a file, not from a variable.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf %s "$$WEBHOOK" > /tmp/webhook && exec alertmanager --storage.path=/tmp
+        --config.file=/etc/alertmanager/config.yaml --cluster.listen-address=
+    environment:
+      WEBHOOK: ${ALERT_WEBHOOK:-http://127.0.0.1:9/nobody-is-listening}
+    volumes: ["./monitoring/alertmanager.yaml:/etc/alertmanager/config.yaml:ro"]
+    read_only: true
+    tmpfs: /tmp
+    cap_drop: [ALL]
+    networks: [inside, outside]
+    mem_limit: 128m
+    restart: unless-stopped
+
+  grafana: # Shows it all at http://localhost:3000. Log in as "admin" to change something.
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_AUTH_ANONYMOUS_ENABLED: "true" # Everybody on this machine may look.
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/steg.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ./monitoring/grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ./monitoring/grafana/steg.json:/etc/grafana/provisioning/dashboards/steg.json:ro
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    networks: [inside, outside]
+    mem_limit: 512m
+    restart: unless-stopped
+
 networks:
   inside:
     internal: true # No way to the internet, neither for the data nor for hostile images.
@@ -123,3 +181,4 @@ networks:
 volumes:
   database:
   files:
+  metrics:

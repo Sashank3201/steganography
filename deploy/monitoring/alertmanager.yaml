@@ -1,0 +1,10 @@
+# Sends every alert to the address in ALERT_WEBHOOK (see docs/operations.md).
+route:
+  receiver: operator
+  group_wait: 30s
+  repeat_interval: 12h
+
+receivers:
+  - name: operator
+    webhook_configs:
+      - url_file: /tmp/webhook

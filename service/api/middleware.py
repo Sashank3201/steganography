@@ -1,8 +1,19 @@
-"""Protection that applies to every request, before anything else looks at it."""
+"""What applies to every request, before anything else looks at it."""
+
+import logging
+import time
+import uuid
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from service import logs
+from service.api.metrics import REQUESTS
+
+_log = logging.getLogger(__name__)
+
+_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 
 # Requests consist of an image plus a few bytes around it, or of JSON with a message to hide.
 _ENVELOPE = 10_000
@@ -34,6 +45,47 @@ class LimitSize:
             return message
 
         await self._app(scope, limited, send)
+
+
+class Observe:
+    """Give every request an ID, measure how long it takes, and write a line to the log."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        # Never take over an ID from outside. It could be used to forge or hide lines in the log.
+        request_id = uuid.uuid4().hex
+        logs.request_id.set(request_id)
+        status, start = 500, time.perf_counter()
+
+        async def observed(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                MutableHeaders(scope=message)["X-Request-ID"] = request_id
+            await send(message)
+
+        try:
+            await self._app(scope, receive, observed)
+        finally:
+            seconds = time.perf_counter() - start
+            # The pattern of the path, not the path itself. Strangers must not be able to create
+            # any number of new names.
+            pattern = getattr(scope.get("route"), "path", "other")
+            method = scope["method"] if scope["method"] in _METHODS else "other"
+            REQUESTS.labels(method, pattern, status).observe(seconds)
+            if pattern not in ("/healthz", "/metrics"):  # They are asked for every few seconds.
+                details = {
+                    "path": scope["path"],
+                    "status": status,
+                    "seconds": round(seconds, 3),
+                    "ip": scope["client"][0] if scope.get("client") else None,
+                }
+                _log.info("%s %s", method, pattern, extra=details)
 
 
 class AddHeaders:

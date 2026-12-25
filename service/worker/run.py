@@ -1,8 +1,8 @@
 """Run one job from start to finish."""
 
 import logging
-import traceback
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -10,6 +10,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import func, update
 
 from engine.errors import StegError
+from service import logs
 from service.backend import Backend
 from service.db.models import Campaign, CampaignStatus, Job, JobStatus, JobType
 from service.errors import ServiceError, from_engine
@@ -32,6 +33,9 @@ def run(backend: Backend, job_id: UUID) -> None:
     job = _claim(backend, job_id)
     if job is None:
         return
+    logs.job_id.set(str(job.id))
+    logs.request_id.set(job.request_id)
+    _log.info("Job started", extra={"type": job.type.value})
     try:
         result = _HANDLERS[job.type](backend, job)
     except StegError as error:
@@ -41,9 +45,7 @@ def run(backend: Backend, job_id: UUID) -> None:
     except SoftTimeLimitExceeded:
         fail(backend, job, ServiceError(422, "timeout", "This took too long. Try a smaller image."))
     except Exception as error:
-        # Show where it happened, but not the error's text. It might quote a message or password.
-        place = "".join(traceback.format_tb(error.__traceback__))
-        _log.error("Job %s failed with %s\n%s", job.id, type(error).__name__, place)
+        _log.error("Unexpected error", extra={"error": logs.describe(error)})
         message = "Something went wrong on our side."
         fail(backend, job, ServiceError(500, "internal_error", message))
     else:
@@ -71,6 +73,13 @@ def _claim(backend: Backend, job_id: UUID) -> Job | None:
 
 
 def _finish(backend: Backend, job: Job, status: JobStatus, **outcome: dict[str, Any]) -> None:
+    seconds = (datetime.now(UTC) - job.started_at).total_seconds() if job.started_at else None
+    details = {
+        "type": job.type.value,
+        "seconds": seconds,
+        "code": outcome.get("error", {}).get("code"),
+    }
+    _log.info("Job %s", status.value, extra=details)
     with backend.sessions.begin() as session:
         session.execute(
             update(Job)
