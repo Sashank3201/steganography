@@ -21,7 +21,11 @@ MAX_JSON_BYTES = 2_000_000
 
 
 class LimitSize:
-    """Stop reading a request as soon as it is too large, instead of filling up the disk."""
+    """Stop looking at a request as soon as it is too large, instead of filling up the memory.
+
+    What is left of a refused request is still received, but thrown away. If we hung up in the
+    middle, its sender would only see a broken connection instead of our answer.
+    """
 
     def __init__(self, app: ASGIApp, max_upload_bytes: int) -> None:
         self._app = app
@@ -31,20 +35,32 @@ class LimitSize:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
-        is_upload = Headers(scope=scope).get("content-type", "").startswith("multipart/form-data")
+        headers = Headers(scope=scope)
+        is_upload = headers.get("content-type", "").startswith("multipart/form-data")
         limit = self._max_upload_bytes + _ENVELOPE if is_upload else MAX_JSON_BYTES
         received = 0
+        more_to_come = "transfer-encoding" in headers or headers.get("content-length", "0") != "0"
 
-        async def limited() -> Message:
-            nonlocal received
+        async def count() -> Message:
+            nonlocal received, more_to_come
             message = await receive()
             # Count what really arrives. The Content-Length header may be missing or a lie.
             received += len(message.get("body", b""))
+            more_to_come = message.get("more_body", False)
+            return message
+
+        async def limited() -> Message:
+            message = await count()
             if received > limit:
                 raise HTTPException(413, f"The limit is {limit:,} bytes.")
             return message
 
-        await self._app(scope, limited, send)
+        async def answer(message: Message) -> None:
+            while more_to_come and received <= self._max_upload_bytes + _ENVELOPE:
+                await count()
+            await send(message)
+
+        await self._app(scope, limited, answer)
 
 
 class Observe:

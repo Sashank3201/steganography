@@ -42,6 +42,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     networks: [inside, outside]
     mem_limit: 256m
+    # Hundreds of slow uploads must not fill the memory for all connections of this machine.
+    sysctls: { net.ipv4.tcp_rmem: 4096 131072 1048576 }
     restart: unless-stopped
     depends_on:
       api:
@@ -53,10 +55,14 @@ services:
     command: >-
       uvicorn --factory service.api.app:create_app --host 0.0.0.0 --port 8000 --workers 2
       --no-access-log --forwarded-allow-ips * --timeout-graceful-shutdown 50
+      --limit-concurrency 200
     environment:
       <<: *environment
       PROMETHEUS_MULTIPROC_DIR: /tmp/metrics # Where both processes add up their numbers.
+      # Give the memory of large files back at once. By default, more and more of it is kept.
+      MALLOC_MMAP_THRESHOLD_: 1000000
     mem_limit: 1g
+    sysctls: { net.ipv4.tcp_rmem: 4096 131072 262144 } # The same here, for uploads that wait.
     stop_grace_period: 1m # Let running uploads finish.
     healthcheck:
       test:

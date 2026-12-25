@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException
 from service import logs
 from service.api import accounts, audit, campaigns, files, jobs, stego
 from service.api.middleware import AddHeaders, LimitSize, Observe
+from service.api.uploads import Room
 from service.backend import Backend
 from service.errors import ServiceError
 from service.settings import Settings
@@ -45,6 +46,7 @@ def create_app(backend: Backend | None = None) -> FastAPI:
 
     app = FastAPI(title="steg-platform", description=_DESCRIPTION, version="1", lifespan=lifespan)
     app.state.backend = backend
+    app.state.room = Room(backend.settings.max_arriving_bytes)
     app.add_middleware(LimitSize, max_upload_bytes=2 * backend.settings.max_upload_bytes)
     app.add_middleware(AddHeaders)
     app.add_middleware(Observe)

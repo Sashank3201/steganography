@@ -1,6 +1,7 @@
 """Keep files in any storage that speaks the S3 protocol: SeaweedFS, Amazon S3, Cloudflare R2."""
 
 import contextlib
+import io
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
@@ -35,7 +36,10 @@ class Storage:
             self._client.create_bucket(Bucket=self._bucket)
 
     def put(self, key: str, content: bytes) -> None:
-        self._client.put_object(Bucket=self._bucket, Key=key, Body=content)
+        # The library would glue bytes to the headers, in one more copy. And it holds on to what it
+        # has sent until Python cleans up, but a closed stream is empty.
+        with io.BytesIO(content) as stream:
+            self._client.put_object(Bucket=self._bucket, Key=key, Body=stream)
 
     def get(self, key: str) -> bytes:
         return self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read()

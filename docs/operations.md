@@ -142,6 +142,6 @@ All of them go into `/opt/steg/deploy/.env`. `docker compose up --detach` applie
 | --- | --- |
 | `SITE` | The name of the website. Caddy gets a certificate for it by itself. |
 | `WORKERS`, `WORKER_MEMORY` | How many jobs run at the same time, and how much memory they may use (2 and 4g). |
-| `MASTER_KEY` | Protects all files and campaigns. If it is lost, they are lost. |
+| `MASTER_KEY` | Protects the secret keys of all campaigns, and all logins. Without it, no leak can be traced. |
 | `…_PASSWORD` | Passwords between the parts of the service. Nobody ever has to type them, except for Grafana's. |
 | `BACKUP_…`, `ALERT_WEBHOOK` | See above. |

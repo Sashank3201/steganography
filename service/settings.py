@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     storage_bucket: str = "steg"
 
     max_upload_bytes: int = 25_000_000
+    max_arriving_bytes: int = 75_000_000
+    """How much each process of the API receives at the same time."""
     max_account_bytes: int = 2_000_000_000
     """How much one account may store at the same time."""
     max_guest_bytes: int = 100_000_000

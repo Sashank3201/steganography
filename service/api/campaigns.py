@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, UploadFile
+from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -40,6 +40,7 @@ from service.api.schemas import (
     Page,
     TraceAnswer,
 )
+from service.api.uploads import UPLOAD_DOCS, UploadDep
 from service.backend import Backend
 from service.db.models import (
     Campaign,
@@ -181,10 +182,10 @@ def download_copies(
     )
 
 
-@router.post("/{campaign_id}/trace", status_code=202)
+@router.post("/{campaign_id}/trace", status_code=202, openapi_extra=UPLOAD_DOCS)
 def trace_leak(
     campaign_id: UUID,
-    file: UploadFile,
+    content: UploadDep,
     account: AccountDep,
     backend: BackendDep,
     ip: IpDep,
@@ -197,7 +198,6 @@ def trace_leak(
     """
     with backend.sessions.begin() as session:
         _check_ready(owned(session, Campaign, campaign_id, account))
-    content = file.file.read()
     # A marked copy can be a good deal larger than its original, especially a page as PNG.
     suspect = save(backend, account.id, content, 2 * backend.settings.max_upload_bytes)
     job = Job(

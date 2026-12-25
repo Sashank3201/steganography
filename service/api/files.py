@@ -2,13 +2,14 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, UploadFile
+from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
 from engine.errors import CarrierError
 from service import files
 from service.api.common import ERRORS, AccountDep, BackendDep, IpDep, owned, record
 from service.api.schemas import FileAnswer
+from service.api.uploads import UPLOAD_DOCS, UploadDep
 from service.backend import Backend
 from service.db.models import File
 from service.errors import ServiceError, from_engine
@@ -26,12 +27,12 @@ def save(backend: Backend, owner_id: UUID, content: bytes, limit: int) -> File:
         raise from_engine(error) from None
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, openapi_extra=UPLOAD_DOCS)
 def upload_file(
-    file: UploadFile, account: AccountDep, backend: BackendDep, ip: IpDep
+    content: UploadDep, account: AccountDep, backend: BackendDep, ip: IpDep
 ) -> FileAnswer:
     """Upload a JPEG or PNG image. It is deleted after a day."""
-    saved = save(backend, account.id, file.file.read(), backend.settings.max_upload_bytes)
+    saved = save(backend, account.id, content, backend.settings.max_upload_bytes)
     with backend.sessions.begin() as session:
         record(session, "file.uploaded", ip, account.id, saved)
     return FileAnswer.model_validate(saved)

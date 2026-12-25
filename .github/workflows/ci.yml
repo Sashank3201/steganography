@@ -103,6 +103,11 @@ jobs:
           PAGE: http://localhost:8000
       - run: docker compose logs
         if: always()
+      - name: Rehearse releases, a rollback and a disaster
+        run: |
+          docker compose down --volumes
+          uv run --extra service pytest tests/server
+        env: { REHEARSE: "1" }
       - name: Publish the images that were just tested
         id: publish
         if: >-
