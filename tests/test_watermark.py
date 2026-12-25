@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 from PIL import Image, ImageDraw, ImageOps
 
 from benchmarks.attacks import Attack, brightness, contrast, crop, noise, recompress, resize
+from benchmarks.pages import page
 from engine.errors import CarrierError, UnmarkableError
 from engine.watermark.alignment import lay_over
 from engine.watermark.marks import Original
@@ -161,6 +162,21 @@ def test_a_page_of_text_can_be_traced(kind: str) -> None:
 
     assert psnr(original.data, copy) > 45
     assert leaker(original, recompress(60)(jpeg_bytes(opened(copy)))) == [LEAKER]
+
+
+def test_a_page_is_found_even_if_it_is_a_small_part_of_a_large_screenshot() -> None:
+    """If the whole screen was made too small before looking at it, the page would get lost."""
+    original = Original(jpeg_bytes(page(20)))
+    shown = opened(original.copy(KEY, LEAKER)).resize((486, 648), Image.Resampling.BILINEAR)
+    screen = Image.new("RGB", (3840, 2160), (236, 238, 241))
+    draw = ImageDraw.Draw(screen)
+    for row in range(60):
+        draw.text(
+            (60, 36 * row), f"Something else on line {row} " * 9, fill=(40, 42, 48), font_size=22
+        )
+    screen.paste(shown, (900, 300))
+
+    assert leaker(original, jpeg_bytes(screen, quality=90)) == [LEAKER]
 
 
 def test_empty_areas_stay_empty() -> None:

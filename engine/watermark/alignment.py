@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from engine.watermark.features import find_features, match
+from engine.watermark.features import ENOUGH_PIXELS, find_features, match
 from engine.watermark.marks import FREQUENCIES, Original, frequencies_of
 
 _FEWEST_MATCHES = 8
@@ -55,7 +55,9 @@ def _movements(original: Original, leak: NDArray[np.float32]) -> Iterator[NDArra
     x, y = width / leak.shape[1], height / leak.shape[0]
     yield np.array([[x, 0, (x - 1) / 2], [0, y, (y - 1) / 2], [0, 0, 1]])
 
-    here, there = match(find_features(leak), original.features)
+    # In a large screenshot, the picture can be a small part, which needs a closer look.
+    closer = min(max(leak.size / original.brightness.size, 1), 2)
+    here, there = match(find_features(leak, int(closer * ENOUGH_PIXELS)), original.features)
     if len(here) < _FEWEST_MATCHES:
         return
     # The more freedom a movement has, the more a few wrong matches distort it. So try moving,

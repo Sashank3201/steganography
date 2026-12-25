@@ -10,11 +10,13 @@ from numpy.typing import NDArray
 _DETECTOR = cv2.SIFT.create(contrastThreshold=0.005, enable_precise_upscale=True)
 _MATCHER = cv2.BFMatcher(cv2.NORM_L2)
 _FEATURES = 2000
-_SEARCHED_PIXELS = 1_500_000  # More would take longer without making the result more precise.
 _SMALLEST_SIDE = 16
 
 # A match counts only if the second-best one is clearly worse. Otherwise, it is a guess.
 _AMBIGUOUS = 0.8
+
+ENOUGH_PIXELS = 750_000
+"""More would take longer and need more memory, without making the result more precise."""
 
 _NO_POINTS = np.empty((0, 2), dtype=np.float32)
 
@@ -26,10 +28,10 @@ class Features:
     descriptions: NDArray[np.float32]
 
 
-def find_features(picture: NDArray[np.float32]) -> Features:
-    """Find the features of a picture given as brightness."""
+def find_features(picture: NDArray[np.float32], pixels: int = ENOUGH_PIXELS) -> Features:
+    """Find the features of a picture given as brightness, after shrinking it to this size."""
     height, width = picture.shape
-    scale = min(1.0, (_SEARCHED_PIXELS / picture.size) ** 0.5)
+    scale = min(1.0, (pixels / picture.size) ** 0.5)
     small = (round(width * scale), round(height * scale))
     if min(small) >= _SMALLEST_SIDE:
         shrunk = cv2.resize(picture, small, interpolation=cv2.INTER_AREA)
