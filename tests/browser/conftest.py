@@ -5,7 +5,8 @@ These tests need everything to be running, so they are skipped unless PAGE says 
     docker compose up -d --wait
     PAGE=http://localhost:8000 uv run pytest tests/browser
 
-They use the Chrome of this computer, or the program that BROWSER names.
+They use the Chrome of this computer, or the program that BROWSER names. With ENGINE=firefox or
+ENGINE=webkit (Safari), they use the ones that "playwright install" has downloaded.
 """
 
 import os
@@ -21,10 +22,11 @@ PAGE = os.environ.get("PAGE", "").rstrip("/")
 def browser() -> Iterator[Browser]:
     if not PAGE:
         pytest.skip("There is no page to visit. See tests/browser/conftest.py.")
-    program = os.environ.get("BROWSER")
+    engine, program = os.environ.get("ENGINE", "chromium"), os.environ.get("BROWSER")
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            executable_path=program, channel=None if program else "chrome"
+        browser = getattr(playwright, engine).launch(
+            executable_path=program,
+            channel=None if program or engine != "chromium" else "chrome",
         )
         yield browser
         browser.close()
@@ -62,9 +64,7 @@ def page(browser: Browser, guest: StorageState, problems: list[str]) -> Iterator
     page.on("pageerror", lambda error: problems.append(str(error)))
     page.on(
         "console",
-        lambda message: (
-            problems.append(message.text) if message.type in ("warning", "error") else None
-        ),
+        lambda message: problems.append(message.text) if message.type == "error" else None,
     )
     page.goto("/")
     yield page

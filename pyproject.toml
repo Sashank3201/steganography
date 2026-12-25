@@ -87,8 +87,13 @@ untyped_calls_exclude = ["skimage"]
 packages = ["engine", "cli", "service", "benchmarks", "tests"]
 
 [[tool.mypy.overrides]] # These libraries ship without type information.
-module = ["atheris", "jpeglib", "reedsolo", "skimage.*", "sklearn.*", "threadpoolctl"]
+module = ["atheris", "jpeglib", "locust.*", "reedsolo", "skimage.*", "sklearn.*", "threadpoolctl"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]] # Its base class comes from Locust.
+module = ["benchmarks.load"]
+disallow_subclassing_any = false
+disallow_untyped_decorators = false
 
 [tool.alembic]
 script_location = "service/db/migrations"

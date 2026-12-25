@@ -99,8 +99,13 @@ jobs:
       - run: uv run examples/trace_a_leak.py
       - name: Use the web page in a real browser
         run: uv run --extra service pytest tests/browser
-        env:
-          PAGE: http://localhost:8000
+        env: { PAGE: "http://localhost:8000" }
+      - name: The same in Firefox and in the engine of Safari
+        run: |
+          uv run --extra service playwright install --with-deps firefox webkit
+          ENGINE=firefox uv run --extra service pytest tests/browser
+          ENGINE=webkit uv run --extra service pytest tests/browser
+        env: { PAGE: "http://localhost:8000" }
       - run: docker compose logs
         if: always()
       - name: Rehearse releases, a rollback and a disaster
