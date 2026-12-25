@@ -1,9 +1,15 @@
-"""A real browser that visits the finished system.
+"""A real browser that visits the finished page.
 
-These tests need everything to be running, so they are skipped unless PAGE says where the page is:
+These tests need a page to visit, so they are skipped unless PAGE says where it is. Either the
+complete system:
 
     docker compose up -d --wait
     PAGE=http://localhost:8000 uv run pytest tests/browser
+
+Or the version without a server, which does everything in the browser:
+
+    python3 standalone/build.py --serve
+    PAGE=http://localhost:9000 uv run pytest tests/browser
 
 They use the Chrome of this computer, or the program that BROWSER names. With ENGINE=firefox or
 ENGINE=webkit (Safari), they use the ones that "playwright install" has downloaded.
@@ -13,7 +19,7 @@ import os
 from collections.abc import Iterator
 
 import pytest
-from playwright.sync_api import Browser, Page, StorageState, sync_playwright
+from playwright.sync_api import Browser, Page, Request, StorageState, sync_playwright
 
 PAGE = os.environ.get("PAGE", "").rstrip("/")
 
@@ -33,8 +39,25 @@ def browser() -> Iterator[Browser]:
 
 
 @pytest.fixture(scope="session")
-def guest(browser: Browser) -> StorageState:
+def has_server(browser: Browser) -> bool:
+    """Tell the two versions of the page apart."""
+    context = browser.new_context()
+    text = context.request.get(PAGE).text()
+    context.close()
+    return 'data-runs="server"' in text
+
+
+@pytest.fixture
+def server(has_server: bool) -> None:
+    if not has_server:
+        pytest.skip("This version of the page has no server.")
+
+
+@pytest.fixture(scope="session")
+def guest(browser: Browser, has_server: bool) -> StorageState:
     """Share one guest account, because the server limits how many one address may create."""
+    if not has_server:
+        return {"cookies": [], "origins": []}
     context = browser.new_context()
     token = context.request.post(f"{PAGE}/v1/auth/guest").json()["access_token"]
     context.close()
@@ -51,16 +74,20 @@ def problems() -> list[str]:
 
 
 @pytest.fixture
-def page(browser: Browser, guest: StorageState, problems: list[str]) -> Iterator[Page]:
+def page(
+    browser: Browser, guest: StorageState, has_server: bool, problems: list[str]
+) -> Iterator[Page]:
     """Open the page, and make sure that it neither causes complaints nor talks to others."""
     context = browser.new_context(base_url=PAGE, storage_state=guest)
     page = context.new_page()
 
-    def check(address: str) -> None:
-        if not address.startswith((PAGE, "blob:", "data:")):
-            problems.append(f"The page contacted {address}")
+    def check(request: Request) -> None:
+        if not request.url.startswith((PAGE, "blob:", "data:")):
+            problems.append(f"The page contacted {request.url}")
+        if not has_server and request.method != "GET":
+            problems.append(f"The page sent something to {request.url}")
 
-    page.on("request", lambda request: check(request.url))
+    page.on("request", check)
     page.on("pageerror", lambda error: problems.append(str(error)))
     page.on(
         "console",

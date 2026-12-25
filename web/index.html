@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-runs="server">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
@@ -30,7 +30,8 @@
         <h1>Who leaked it?</h1>
         <p>Five people get the same confidential page. Every copy carries an invisible mark of its own. Leak one, damage it as much as you like, and see whether we still find out whose it was.</p>
         <button id="hand-out" class="main">Hand out five copies</button>
-        <p class="small">No sign-up. Everything is deleted after a day.</p>
+        <p class="small server-only">No sign-up. Everything is deleted after a day.</p>
+        <p class="small browser-only">No sign-up, and nothing is uploaded. Your browser does all the work.</p>
       </div>
 
       <form data-on="choose" id="leak">
@@ -96,7 +97,7 @@
       <label for="found">The picture you found</label>
       <input type="file" id="found" accept="image/jpeg,image/png,image/webp" required disabled>
       <button disabled>Find out whose copy it was</button>
-      <div class="answer" role="status">Make copies first. They, and this page's memory of them, last for a day.</div>
+      <div class="answer" role="status">Make copies first. This page remembers them for a day.</div>
     </form>
   </section>
 </div>
@@ -112,11 +113,12 @@
     <textarea id="message" rows="4" required maxlength="100000"></textarea>
     <label for="new-password">A password with at least 12 characters</label>
     <input type="password" id="new-password" minlength="12" maxlength="1000" autocomplete="new-password" required>
-    <fieldset>
+    <fieldset class="server-only">
       <legend>What matters more?</legend>
       <label class="choice"><input type="radio" name="mode" value="secret" checked> <span><b>That nobody notices.</b> Send the picture as a file. Saving it again destroys the message.</span></label>
       <label class="choice"><input type="radio" name="mode" value="robust"> <span><b>That it arrives.</b> It survives being saved as JPEG again, but a detector sees it at once. JPEG only.</span></label>
     </fieldset>
+    <p class="small browser-only">Send the picture as a file. Saving it again destroys the message. The full version can also hide messages that survive that.</p>
     <button class="main">Hide it</button>
   </form>
   <div class="answer" role="status"></div>
@@ -128,6 +130,7 @@
   <form>
     <label for="stego">The picture</label>
     <input type="file" id="stego" accept="image/jpeg,image/png" required>
+    <p class="small browser-only">A PNG file. The full version also reads JPEG.</p>
     <label for="password">The password</label>
     <input type="password" id="password" maxlength="1000" autocomplete="off" required>
     <button class="main">Read it</button>
@@ -139,8 +142,9 @@
   <h1 id="check-title">Check a picture</h1>
   <p>Hiding something leaves traces in the statistics of a picture. This looks for them, without any password.</p>
   <form>
-    <label for="suspect">The picture, JPEG or PNG</label>
+    <label for="suspect">The picture</label>
     <input type="file" id="suspect" accept="image/jpeg,image/png" required>
+    <p class="small browser-only">A PNG file. The full version also checks JPEG.</p>
     <button class="main">Look for traces</button>
   </form>
   <div class="answer" role="status"></div>
@@ -148,8 +152,10 @@
 </main>
 
 <footer class="band">
-  <p><b>This is a demo.</b> Everything you upload is deleted after a day. Please don't upload anything that is really secret, and tell people when their copies are marked. <a href="terms.html">Terms and privacy</a></p>
-  <p><a href="https://github.com/sashank3201/steganography">Source code and how it works</a><br><a href="/docs">API documentation</a></p>
+  <p class="server-only"><b>This is a demo.</b> Everything you upload is deleted after a day. Please don't upload anything that is really secret, and tell people when their copies are marked. <a href="terms.html">Terms and privacy</a></p>
+  <p class="browser-only"><b>This page works without a server.</b> The program runs in your browser, and your pictures never leave it. Tell people when their copies are marked. <a href="terms.html">Terms and privacy</a></p>
+  <p><a href="https://github.com/sashank3201/steganography">Source code and how it works</a><br><a class="server-only" href="/docs">API documentation</a></p>
 </footer>
+<p id="loading" role="status"></p>
 </body>
 </html>

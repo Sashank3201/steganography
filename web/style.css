@@ -20,6 +20,9 @@
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 
+/* The same page runs with a server or completely in the browser. See standalone/. */
+[data-runs="server"] .browser-only, [data-runs="browser"] .server-only { display: none; }
+
 body {
   margin: 0;
   background: var(--paper);
@@ -34,7 +37,7 @@ h2 { font-size: clamp(28px, 3.2vw, 40px); letter-spacing: -.015em; }
 h3 { font-size: 21px; }
 p { margin: 0 0 1em; max-width: 34em; }
 .small { font-size: 15px; color: var(--quiet); }
-button + .small, input + .small { margin-top: 8px; }
+button ~ .small, input + .small { margin-top: 8px; }
 a { color: inherit; text-underline-offset: .2em; }
 a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
@@ -201,3 +204,17 @@ footer p { margin: 0; }
 @media (pointer: coarse) {
   #damage .small { display: none; }
 }
+
+/* How much of the program has arrived, when it runs in the browser. */
+#loading {
+  position: fixed;
+  inset: auto auto 0 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 10px 18px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+#loading:empty { display: none; }

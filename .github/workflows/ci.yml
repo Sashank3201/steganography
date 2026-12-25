@@ -50,7 +50,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked --only-group security
       - name: Look for risky code (Bandit)
-        run: uv run --no-sync bandit --recursive --severity-level medium engine cli service deploy examples
+        run: uv run --no-sync bandit --recursive --severity-level medium engine cli service standalone deploy examples
       - name: Look for risky code (Semgrep)
         run: >-
           docker run --rm --volume "$PWD:/src" "$SEMGREP" semgrep scan --error --metrics off
@@ -74,6 +74,25 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked --all-groups --extra service
       - run: uv run --no-sync python -m tests.fuzz --seconds 60 2> /dev/null
+
+  standalone: # The version of the page that needs no server. The engine runs in the browser.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - run: python3 standalone/build.py
+      - run: uv run --no-sync playwright install --with-deps firefox webkit
+      - name: Use it in Chrome, Firefox and the engine of Safari
+        run: |
+          python3 standalone/build.py --serve &
+          curl --silent --output /dev/null --retry 20 --retry-connrefused "$PAGE"
+          for engine in chromium firefox webkit; do
+            ENGINE=$engine uv run --no-sync pytest tests/browser
+          done
+        env: { PAGE: "http://localhost:9000" }
 
   system: # Starts everything like a user would, and traces a leak through the API.
     runs-on: ubuntu-latest
@@ -133,7 +152,7 @@ jobs:
           TOKEN: ${{ github.token }}
 
   deploy:
-    needs: [check, security, fuzz, system]
+    needs: [check, security, fuzz, standalone, system]
     if: needs.system.outputs.published == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15

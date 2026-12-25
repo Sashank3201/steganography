@@ -85,7 +85,7 @@ select = ["E", "F", "W", "I", "N", "B", "UP", "S", "SIM", "PT", "RUF"]
 strict = true
 plugins = ["pydantic.mypy"]
 untyped_calls_exclude = ["skimage"]
-packages = ["engine", "cli", "service", "benchmarks", "tests"]
+packages = ["engine", "cli", "service", "standalone", "benchmarks", "tests"]
 
 [[tool.mypy.overrides]] # These libraries ship without type information.
 module = ["atheris", "jpeglib", "locust.*", "reedsolo", "skimage.*", "sklearn.*", "threadpoolctl"]

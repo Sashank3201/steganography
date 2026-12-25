@@ -1,4 +1,4 @@
-import { ApiError, download, get, post, resultOf, upload } from "./api.js";
+import { Problem, checkPicture, hideMessage, markCopies, readMessage, traceLeak } from "./api.js";
 import { asJpeg, blend, develop, difference } from "./darkroom.js";
 
 const PEOPLE = ["Amit, finance", "Maria, board", "Tom, law firm", "Ines, press office", "Kofi, auditor"];
@@ -20,9 +20,9 @@ async function busy(place, buttons, note, work) {
   try {
     place.replaceChildren(...[(await work()) ?? ""].flat());
   } catch (error) {
-    if (!(error instanceof ApiError)) console.error(error);
+    if (!(error instanceof Problem)) console.error(error);
     place.classList.add("error");
-    place.replaceChildren(error instanceof ApiError ? error.message : "Something went wrong here.");
+    place.replaceChildren(error instanceof Problem ? error.message : "Something went wrong here.");
   } finally {
     for (const button of buttons) button.disabled = false;
   }
@@ -54,14 +54,8 @@ const chosen = () => [...document.querySelectorAll("#people input:checked")].map
 $("#hand-out").addEventListener("click", (event) =>
   busy($("#status"), [event.target], "Marking five copies …", async () => {
     const page = await (await fetch("assets/sample.jpg")).blob();
-    const file = await upload(page);
-    const body = { name: "Project Lighthouse", file_id: file.id, recipients: PEOPLE };
-    const created = await post("/v1/campaigns", body);
-    await resultOf(created.job_id);
-    const campaign = await get(`/v1/campaigns/${created.id}`);
-    const files = await Promise.all(
-      campaign.recipients.map((person) => download(`/v1/files/${person.marked_file_id}/content`)),
-    );
+    const campaign = await markCopies(page, PEOPLE);
+    const files = await Promise.all(campaign.copies.map((copy) => copy.load()));
     [demo.original, ...demo.copies] = await Promise.all([page, ...files].map(decoded));
     demo.campaign = campaign.id;
     desk.dataset.step = "choose";
@@ -162,8 +156,7 @@ $("#leak").addEventListener("submit", (event) => {
   busy($("#status"), [$("button.main", event.target)], "Looking for the leaker …", async () => {
     if ($("#show-mark").ariaPressed === "true") $("#show-mark").click();
     await redraw();
-    const job = await upload(demo.leak, `/v1/campaigns/${demo.campaign}/trace`);
-    showVerdict(await resultOf(job.id));
+    showVerdict(await traceLeak(demo.campaign, demo.leak));
   });
 });
 
@@ -180,7 +173,7 @@ function showVerdict(result) {
   $(".why", verdict).textContent = names.length === 0
     ? "Too little is left of the mark, so nobody is named. That is on purpose: a wrong name would be worse than none."
     : right
-      ? "That is what you picked. The server did not know: it only got the damaged picture."
+      ? "That is what you picked. The program did not know: it only got the damaged picture."
       : "That is not everybody you picked.";
   $(".scores", verdict).replaceChildren(...bars(result));
   $(".risk", verdict).textContent = risk(result);
@@ -216,7 +209,7 @@ function bars(result) {
 }
 
 function risk({ false_match_probability: chance }) {
-  if (chance === null) return "The bars show how much of each mark was found.";
+  if (!chance) return "The bars show how much of each mark was found.";
   const odds = chance <= 1e-12 ? "a trillion" : Math.floor(1 / chance).toLocaleString("en");
   return `The bars show how much of each mark was found. The risk of naming somebody by accident is at most one in ${odds}.`;
 }
@@ -238,30 +231,27 @@ $("#mark").addEventListener("submit", (event) => {
   const form = event.target;
   busy($(".answer", form), [$("button", form)], "Making the copies …", async () => {
     const names = $("#names").value.split("\n").map((name) => name.trim()).filter(Boolean);
-    const file = await upload($("#original").files[0]);
-    const created = await post("/v1/campaigns", { name: "Demo", file_id: file.id, recipients: names });
-    await resultOf(created.job_id);
-    const campaign = await get(`/v1/campaigns/${created.id}`);
+    const campaign = await markCopies($("#original").files[0], names, { remember: true });
     const saved = { id: campaign.id, names, until: Date.now() + 23 * 60 * 60 * 1000 };
     localStorage.setItem("own", JSON.stringify(saved));
     allowTracing(saved);
-    const kind = file.mime_type === "image/png" ? "png" : "jpg";
-    const copies = campaign.recipients.map((person) =>
-      element("li", {}, saver(`/v1/files/${person.marked_file_id}/content`, `${person.label}.${kind}`, person.label)),
-    );
-    const all = saver(`/v1/campaigns/${campaign.id}/copies`, "copies.zip", "Download all of them as a ZIP file");
+    const copies = campaign.copies.map(({ name, load }) => element("li", {}, saver(name, load, name)));
+    const all = saver("Download all of them as a ZIP file", campaign.loadAll, "copies");
     return [element("ul", {}, ...copies), all];
   });
 });
 
 /** A button that downloads something. A plain link could not prove who is asking. */
-function saver(path, name, text) {
-  const save = async () => saveAs(await download(path), name);
+function saver(text, load, name) {
+  const save = async () => saveAs(await load(), name);
   return element("button", { type: "button", className: "plain", on: { click: save } }, text);
 }
 
+const ENDINGS = { "image/png": ".png", "image/jpeg": ".jpg", "application/zip": ".zip" };
+
 function saveAs(blob, name) {
-  const link = element("a", { href: URL.createObjectURL(blob), download: name });
+  const file = name + (ENDINGS[blob.type] ?? "");
+  const link = element("a", { href: URL.createObjectURL(blob), download: file });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
@@ -270,8 +260,7 @@ $("#find").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.target;
   busy($(".answer", form), [$("button", form)], "Comparing it with every copy …", async () => {
-    const job = await upload($("#found").files[0], `/v1/campaigns/${form.dataset.campaign}/trace`);
-    const result = await resultOf(job.id);
+    const result = await traceLeak(form.dataset.campaign, $("#found").files[0]);
     return [
       element("h3", {}, ...headline(namesIn(result))),
       element("div", { className: "scores" }, ...bars(result)),
@@ -292,19 +281,11 @@ function tool(name, note, work) {
 
 tool("hide", "Hiding the message …", async () => {
   const cover = $("#cover").files[0] ?? (await (await fetch("assets/sample-photo.jpg")).blob());
-  const file = await upload(cover);
-  const { id } = await post("/v1/stego/embed", {
-    file_id: file.id,
-    message: $("#message").value,
-    password: $("#new-password").value,
-    mode: $("#hide input[name=mode]:checked").value,
-  });
-  const result = await resultOf(id);
-  const picture = await download(`/v1/files/${result.file_id}/content`);
-  const name = `picture.${picture.type === "image/png" ? "png" : "jpg"}`;
+  const mode = $("#hide input[name=mode]:checked").value;
+  const picture = await hideMessage(cover, $("#message").value, $("#new-password").value, mode);
   const readBack = () => {
     const files = new DataTransfer();
-    files.items.add(new File([picture], name, { type: picture.type }));
+    files.items.add(new File([picture], `picture${ENDINGS[picture.type]}`, { type: picture.type }));
     $("#stego").files = files.files;
     location.hash = "read";
     $("#password").focus();
@@ -312,19 +293,16 @@ tool("hide", "Hiding the message …", async () => {
   return [
     element("img", { src: URL.createObjectURL(picture), alt: "The picture with your message in it" }),
     element("p", {}, "Your message is in there."),
-    element("button", { type: "button", on: { click: () => saveAs(picture, name) } }, "Download the picture"),
+    element("button", { type: "button", on: { click: () => saveAs(picture, "picture") } }, "Download the picture"),
     " ",
     element("button", { type: "button", className: "plain", on: { click: readBack } }, "Try to read it"),
   ];
 });
 
 tool("read", "Looking for a message …", async () => {
-  const file = await upload($("#stego").files[0]);
-  const { id } = await post("/v1/stego/extract", { file_id: file.id, password: $("#password").value });
-  const { message, message_base64: encoded } = await resultOf(id);
-  if (message !== null) return element("pre", {}, message);
-  const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
-  const save = () => saveAs(new Blob([bytes]), "message");
+  const message = await readMessage($("#stego").files[0], $("#password").value);
+  if (typeof message === "string") return element("pre", {}, message);
+  const save = () => saveAs(message, "message");
   return [
     element("p", {}, "The message is a file, not a text."),
     element("button", { type: "button", on: { click: save } }, "Download it"),
@@ -332,9 +310,7 @@ tool("read", "Looking for a message …", async () => {
 });
 
 tool("check", "Looking for traces …", async () => {
-  const file = await upload($("#suspect").files[0]);
-  const { id } = await post("/v1/analyze", { file_id: file.id });
-  const { suspicion, checks } = await resultOf(id);
+  const { suspicion, checks } = await checkPicture($("#suspect").files[0]);
   // Rounded down, because nobody can be certain.
   const percent = (share) => `${(Math.floor(share * 1000) / 10).toFixed(1)}%`;
   const verdict = suspicion >= 0.95
@@ -348,7 +324,7 @@ tool("check", "Looking for traces …", async () => {
       "dl",
       {},
       ...checks.flatMap(({ name, suspicion: share, finding }) => [
-        element("dt", {}, `${name}: ${share === null ? "cannot tell" : percent(share)}`),
+        element("dt", {}, `${name}: ${typeof share === "number" ? percent(share) : "cannot tell"}`),
         element("dd", {}, finding),
       ]),
     ),

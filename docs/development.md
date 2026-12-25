@@ -17,6 +17,7 @@ $ uv run ruff check && uv run mypy
 | `cli/` | The `steg` command, a thin layer over the engine |
 | `service/` | The API, the workers, the database tables and their migrations |
 | `web/` | The page. Plain HTML, CSS and JavaScript, so there is nothing to build |
+| `standalone/` | The same page without a server: the engine runs in the visitor's browser |
 | `deploy/` | Everything that is needed to start the service, on a laptop or on a server |
 | `examples/` | A script that leaks a picture and traces it, using only the API |
 | `benchmarks/` | The scripts behind every number and chart, and the training of the detector |
@@ -26,6 +27,7 @@ $ uv run ruff check && uv run mypy
 
 | What | How to run it |
 | --- | --- |
+| The page without a server | `python3 standalone/build.py --serve`, then `PAGE=http://localhost:9000 uv run pytest tests/browser` |
 | The page in a real browser | Start the system with `docker compose up --build --detach --wait`, then `PAGE=http://localhost:8000 uv run pytest tests/browser`. For Firefox or Safari's engine, run `uv run playwright install firefox webkit` and add `ENGINE=firefox` or `ENGINE=webkit` |
 | Releases, a rollback and a disaster | `docker compose build`, then `REHEARSE=1 uv run pytest tests/server`. Needs the ports 80 and 443 |
 | Fuzzing | `uv run python -m tests.fuzz`, or `python -m tests.fuzz jpeg --seconds 600` for a single target |
@@ -35,6 +37,9 @@ GitHub runs all of them on every push, together with Bandit, Semgrep, pip-audit 
 
 ## Good to know
 
+- **There are two versions of the page,** and only one file differs. `web/api.js` asks the server, and `standalone/api.js`
+  does the work itself. Both offer the same five functions, so the page cannot tell them apart. The browser version loads
+  [Pyodide](https://pyodide.org), which is Python for browsers, and runs the same engine as the workers.
 - **The page needs no restart.** Its files are read from `web/` directly, so a change is visible after a reload.
 - **"Too many requests"** after running the browser tests all day? `docker compose restart queue` forgets all limits.
 - **To change a table**, edit `service/db/models.py`, then run

@@ -2,13 +2,14 @@ import re
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from playwright.sync_api import Browser, Page, expect
 
 from tests.browser.conftest import PAGE
 from tests.jpegs import jpeg_bytes, landscape
 
-SLOW = 30_000
-"""Milliseconds that a job may take on a slow computer."""
+SLOW = 60_000
+"""Milliseconds that something may take on a slow computer."""
 
 
 @pytest.fixture
@@ -140,7 +141,11 @@ def test_hiding_and_reading_a_message(page: Page) -> None:
     expect(answer).to_have_text(message, timeout=SLOW)
 
 
-def test_checking_a_picture(page: Page, picture: Path) -> None:
+def test_checking_a_picture(page: Page, picture: Path, has_server: bool) -> None:
+    if not has_server:  # It can only check PNG files.
+        photo = Image.open(picture)
+        picture = picture.with_suffix(".png")
+        photo.save(picture)
     page.get_by_role("link", name="Check a picture").click()
     page.locator("#suspect").set_input_files(picture)
     page.get_by_role("button", name="Look for traces").click()
@@ -158,10 +163,11 @@ def test_files_that_are_no_pictures_get_a_clear_answer(
     page.locator("#suspect").set_input_files(text)
     page.get_by_role("button", name="Look for traces").click()
 
-    expect(page.locator("#check .answer")).to_contain_text("JPEG")
+    expect(page.locator("#check .answer")).to_contain_text("JPEG", timeout=SLOW)
     problems.clear()  # Some browsers note that a request was refused.
 
 
+@pytest.mark.usefixtures("server")
 def test_the_page_works_after_the_account_is_gone(page: Page, problems: list[str]) -> None:
     page.evaluate("localStorage.setItem('token', 'expired')")
     page.reload()
@@ -193,6 +199,7 @@ def test_smuggled_scripts_do_not_run(page: Page, problems: list[str]) -> None:
     problems.clear()
 
 
+@pytest.mark.usefixtures("server")
 def test_the_documentation_of_the_api(page: Page) -> None:
     page.get_by_role("link", name="API documentation").click()
 
@@ -200,6 +207,7 @@ def test_the_documentation_of_the_api(page: Page) -> None:
     assert page.locator(".opblock").count() > 20
 
 
+@pytest.mark.usefixtures("server")
 @pytest.mark.parametrize("path", ["/metrics", "/v1/../metrics", "/healthz/../metrics", "/.env"])
 def test_what_is_internal_stays_inside(page: Page, path: str) -> None:
     answer = page.request.get(PAGE + path)
