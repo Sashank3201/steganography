@@ -12,12 +12,17 @@ tests:
       - { series: 'steg_request_seconds_count{status="503"}', values: 0+1x80 }
       - { series: steg_oldest_waiting_job_seconds, values: 0+1x80 }
       - { series: 'steg_jobs_errors{code="no_message"}', values: 20x80 }
+      - { series: steg_last_backup_seconds, values: 86400x80 }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/"}', values: 20x80 }
+      - { series: 'node_filesystem_size_bytes{mountpoint="/"}', values: 100x80 }
     alert_rule_test:
       - { eval_time: 20m, alertname: ApiDown }
       - { eval_time: 20m, alertname: DatabaseDown }
       - { eval_time: 20m, alertname: ManyErrors }
       - { eval_time: 20m, alertname: QueueBacksUp }
       - { eval_time: 20m, alertname: JobsBreak }
+      - { eval_time: 20m, alertname: BackupMissing }
+      - { eval_time: 20m, alertname: DiskAlmostFull }
 
   - name: Every kind of trouble is noticed
     interval: 15s
@@ -28,6 +33,9 @@ tests:
       - { series: 'steg_request_seconds_count{status="503"}', values: 0+1x80 }
       - { series: steg_oldest_waiting_job_seconds, values: 0+15x80 }
       - { series: 'steg_jobs_errors{code="internal_error"}', values: 2x80 }
+      - { series: steg_last_backup_seconds, values: 97200x80 }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/"}', values: 10x80 }
+      - { series: 'node_filesystem_size_bytes{mountpoint="/"}', values: 100x80 }
     alert_rule_test:
       - eval_time: 20m
         alertname: ApiDown
@@ -51,6 +59,15 @@ tests:
         alertname: JobsBreak
         exp_alerts:
           - exp_annotations: { summary: 2 jobs broke within five minutes. The log says where. }
+      - eval_time: 20m
+        alertname: BackupMissing
+        exp_alerts:
+          - exp_annotations: { summary: The last backup is 1d 3h 0m 0s old. }
+      - eval_time: 20m
+        alertname: DiskAlmostFull
+        exp_alerts:
+          - exp_labels: { mountpoint: / }
+            exp_annotations: { summary: Only 10% of the disk is free. }
 
   - name: A short hiccup is nobody's business
     interval: 15s

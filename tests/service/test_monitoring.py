@@ -9,7 +9,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import text, update
 
 from service import logs
 from service.api.app import create_app
@@ -88,6 +88,22 @@ def test_without_any_jobs_the_metrics_still_work(client: TestClient) -> None:
 
     assert now["steg_oldest_waiting_job_seconds"] == 0
     assert now['steg_jobs{status="queued",type="mark"}'] == 0
+
+
+def test_the_age_of_the_last_backup_is_known(client: TestClient, backend: Backend) -> None:
+    assert "steg_last_backup_seconds" not in metrics(client)
+
+    with backend.engine.begin() as connection:
+        for hours in (50, 2):
+            connection.execute(
+                text(
+                    "INSERT INTO audit_logs (action, created_at) "
+                    "VALUES ('backup.finished', now() - make_interval(hours => :hours))"
+                ),
+                {"hours": hours},
+            )
+
+    assert 7200 <= metrics(client)["steg_last_backup_seconds"] < 7300
 
 
 @pytest.fixture

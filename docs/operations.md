@@ -1,0 +1,147 @@
+# Running it on a server
+
+How to put the service on the internet, and how to look after it. Everything here was rehearsed on a fresh
+Ubuntu 24.04 server, and [a test](../tests/server/test_server.py) repeats the releases, the rollback and the
+restore on every push.
+
+## Set it up
+
+You need a server with Ubuntu 24.04, 2 processor cores and 4 GB of memory, and a domain name. Any provider will do.
+
+1. **Point the name to the server.** Where you bought the domain, add an `A` record with the address of the server.
+   Leave out the `AAAA` record: the service only answers on IPv4, because Docker would hide the addresses of IPv6
+   visitors, and the limits per address would hit everybody at once.
+
+2. **Prepare the server.** Log in with SSH and run these two lines, with your own name at the end:
+
+   ```bash
+   sudo git clone https://github.com/sashank3201/steganography /opt/steg
+   sudo /opt/steg/deploy/prepare_server.sh demo.example.com
+   ```
+
+   This installs Docker, closes everything but SSH and the website, switches SSH to keys only, turns on automatic
+   security updates, and creates all passwords. It is safe to run it again.
+
+3. **Tell GitHub about it.** The script ends with three values. Copy them to the repository on GitHub, under
+   *Settings > Secrets and variables > Actions*: `SITE` and `HOST_KEY` as variables, `DEPLOY_KEY` as a secret.
+
+4. **Save the file `/opt/steg/deploy/.env`** in your password manager. It contains the master key. Without it, no
+   backup can be read and no leak can be traced.
+
+From now on, every push to the main branch that passes all tests goes live by itself. To start without waiting for the
+next push, open the last run under *Actions* and choose *Re-run all jobs*.
+
+## What happens during a release
+
+GitHub publishes the images it has just tested, and calls [`release.py`](../deploy/release.py) on the server over SSH.
+The key it uses can do nothing else there: no commands, no files, no tunnels. The script then
+
+1. checks that the commit is really part of the main branch, and fetches the images,
+2. updates the database while the old version is still running,
+3. starts the new API next to the old one and waits until it is healthy,
+4. tells the web server to send new visitors to the new API, lets the old one finish, and stops it,
+5. does the same with the workers, which finish their current jobs first,
+6. visits the website like anybody else.
+
+If one of these steps fails, the old version stays or comes back, and the release is marked as failed on GitHub. The
+details are in `/opt/steg/deploy/release.log`, not on GitHub, because everybody can read what GitHub shows.
+
+**The one rule for this to work:** every change to the database has to leave the version before it working. Add a
+column in one release and use it in the next. Remove a column only when no running version uses it anymore.
+
+By hand, for example to go back to an older version:
+
+```bash
+sudo -u deploy python3 /opt/steg/deploy/release.py 0123456789abcdef0123456789abcdef01234567
+```
+
+## Backups
+
+Backups go to the storage of another company, because a backup on the same server burns with it. Anything that speaks
+the S3 protocol works, for example Backblaze B2, Cloudflare R2 or Amazon S3. Create a bucket and a key that may only use
+this bucket, and add this to `/opt/steg/deploy/.env`:
+
+```bash
+BACKUP_URL=https://s3.example.com
+BACKUP_REGION=eu-central
+BACKUP_BUCKET=my-backups
+BACKUP_ACCESS_KEY=...
+BACKUP_SECRET_KEY=...
+```
+
+Every night at 02:17 UTC, [`backup.py`](../deploy/backup.py) copies the database and all files there. Everything is
+encrypted before it leaves the server, names included. Each day is kept for a week. To try it at once:
+
+```bash
+sudo -u deploy python3 /opt/steg/deploy/backup.py
+```
+
+**To get everything back** as it was on a certain day:
+
+```bash
+sudo -u deploy python3 /opt/steg/deploy/backup.py restore 2026-12-24
+```
+
+**On a new server**, prepare it as above, but replace the new `deploy/.env` with the one from your password manager
+before the first release. Then release, and restore.
+
+## Alerts
+
+Seven things trigger an alert: the API or the database is down, many requests fail, the queue backs up, jobs break, the
+disk is almost full, or the last backup is too old. To get them on your phone, install the app of
+[ntfy](https://ntfy.sh), subscribe to a topic with a long random name, and add this to `/opt/steg/deploy/.env`:
+
+```bash
+ALERT_WEBHOOK=https://ntfy.sh/YOUR-TOPIC?template=yes&title={{.status}}:%20{{.commonLabels.alertname}}&message={{range%20.alerts}}{{.annotations.summary}}%20{{end}}
+```
+
+Then run `docker compose up --detach alertmanager` in `/opt/steg/deploy`. Any other service that accepts webhooks from
+Prometheus works, too.
+
+These alerts come from the server itself, so they cannot tell you that the whole server is gone. Let an outside service
+such as [UptimeRobot](https://uptimerobot.com) visit `https://YOUR-SITE/healthz` every few minutes.
+
+## Look inside
+
+The dashboard is not on the internet. This opens a tunnel, and then it is at <http://localhost:3000>:
+
+```bash
+ssh -L 3000:localhost:3000 YOUR-SERVER
+```
+
+![The dashboard](images/dashboard.png)
+
+Everything else happens in `/opt/steg/deploy`, where Docker Compose finds all settings:
+
+```bash
+docker compose ps                                  # What is running?
+docker compose logs --since 1h api | grep '"error"'  # What went wrong?
+docker compose logs api worker | grep 3f1c0a…      # Everything about one request
+```
+
+Every answer of the API has an `X-Request-ID` header. The log of the API and of the workers mentions the same number, so
+one search shows the whole way of a request. The log never contains messages, passwords, names or pictures.
+
+## When an alert goes off
+
+| Alert | What to do |
+| --- | --- |
+| `ApiDown` | `docker compose ps` and `docker compose logs --tail 50 api`. If it began with a release, go back to the version before. |
+| `DatabaseDown` | `docker compose logs --tail 50 database`. Most often, the disk is full. |
+| `ManyErrors` | Look for `"error"` in the log of the API. The dashboard shows which requests fail. |
+| `QueueBacksUp` | Is the worker running? If it is just busy, raise `WORKERS` in `.env` to the number of cores. |
+| `JobsBreak` | `docker compose logs worker`, and look for `"error"`. |
+| `DiskAlmostFull` | `docker system df` shows what uses the space. `docker image prune --all` removes old versions. |
+| `BackupMissing` | `journalctl -t steg-backup` shows what the last backup said. |
+
+## Settings
+
+All of them go into `/opt/steg/deploy/.env`. `docker compose up --detach` applies them.
+
+| Name | Meaning |
+| --- | --- |
+| `SITE` | The name of the website. Caddy gets a certificate for it by itself. |
+| `WORKERS`, `WORKER_MEMORY` | How many jobs run at the same time, and how much memory they may use (2 and 4g). |
+| `MASTER_KEY` | Protects all files and campaigns. If it is lost, they are lost. |
+| `…_PASSWORD` | Passwords between the parts of the service. Nobody ever has to type them, except for Grafana's. |
+| `BACKUP_…`, `ALERT_WEBHOOK` | See above. |

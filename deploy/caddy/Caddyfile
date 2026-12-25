@@ -3,6 +3,8 @@
 {
 	admin off
 	persist_config off
+	# After new settings were loaded, connections with the old ones may finish what they are doing.
+	grace_period 30s
 	servers {
 		# Nobody may keep a connection busy by sending very slowly.
 		timeouts {
@@ -34,11 +36,27 @@
 		request_body {
 			max_size 52MB
 		}
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			# If the API restarts, requests wait for it instead of failing.
+			lb_try_duration 30s
+			transport http {
+				# A connection that is used again may be closed by the API in the same moment. A new
+				# one costs almost nothing within this machine.
+				keepalive off
+			}
+		}
+	}
+
+	handle_path /docs/swagger/* {
+		root * /swagger
+		header Cache-Control max-age=86400
+		file_server
 	}
 
 	handle {
 		root * /srv
+		# Browsers ask every time whether a file has changed. So nobody gets half of a new version.
+		header Cache-Control no-cache
 		file_server
 	}
 }

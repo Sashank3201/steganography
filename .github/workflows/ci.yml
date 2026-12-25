@@ -1,5 +1,8 @@
 name: CI
 
+# Every push is tested. If a server is set up (docs/operations.md), a version of the main branch that
+# passes everything also goes live.
+
 on:
   push:
   pull_request:
@@ -24,12 +27,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: docker compose -f deploy/compose.dev.yaml up --detach --wait
       - run: uv sync --locked --all-groups --extra service
       - run: uv run --no-sync ruff check
       - run: uv run --no-sync ruff format --check
       - run: uv run --no-sync mypy
+      - run: shellcheck deploy/*.sh
       - run: uv run --no-sync pytest --cov -n auto
       - name: Test the alerts
         run: >-
@@ -41,6 +46,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked --only-group security
       - name: Look for risky code (Bandit)
@@ -64,6 +70,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked --all-groups --extra service
       - run: uv run --no-sync python -m tests.fuzz --seconds 60 2> /dev/null
@@ -71,8 +78,11 @@ jobs:
   system: # Starts everything like a user would, and traces a leak through the API.
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions: { contents: read, packages: write }
+    outputs: { published: "${{ steps.publish.outcome == 'success' }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: python3 deploy/create_env.py
       - run: docker compose build
@@ -93,3 +103,44 @@ jobs:
           PAGE: http://localhost:8000
       - run: docker compose logs
         if: always()
+      - name: Publish the images that were just tested
+        id: publish
+        if: >-
+          vars.SITE != '' && github.event_name == 'push' &&
+          github.ref_name == github.event.repository.default_branch
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          registry=ghcr.io/${GITHUB_REPOSITORY,,}
+          docker tag steg-platform "$registry/steg-platform:$GITHUB_SHA"
+          docker push "$registry/steg-platform:$GITHUB_SHA"
+          # The web server only gets a new version if something in it has changed. See release.py.
+          web=$registry/steg-web:$(git log -1 --format=%H -- deploy/web.Dockerfile)
+          if ! docker manifest inspect "$web" > /dev/null 2>&1; then
+            docker tag steg-web "$web"
+            docker push "$web"
+          fi
+        env:
+          TOKEN: ${{ github.token }}
+
+  deploy:
+    needs: [check, security, fuzz, system]
+    if: needs.system.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: { name: production, url: "https://${{ vars.SITE }}" }
+    concurrency: { group: deploy, cancel-in-progress: false }
+    permissions: { packages: read }
+    steps:
+      - name: Let the server fetch and start this version
+        # This key can only start deploy/release.py there, with the name of a commit.
+        run: |
+          install -m 600 /dev/null key
+          echo "$DEPLOY_KEY" > key
+          echo "$HOST_KEY" > known_hosts
+          ssh -i key -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            -o ServerAliveInterval=15 "deploy@$SITE" "$GITHUB_SHA" <<< "$TOKEN"
+        env:
+          SITE: ${{ vars.SITE }}
+          HOST_KEY: ${{ vars.HOST_KEY }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          TOKEN: ${{ github.token }}

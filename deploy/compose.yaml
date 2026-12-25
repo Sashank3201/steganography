@@ -1,4 +1,7 @@
 # The whole system on one machine. Create the secrets first: python3 deploy/create_env.py
+#
+# Settings are mounted as folders, never as single files. Git replaces files instead of changing
+# them, and a container would keep looking at the old one.
 
 name: steg
 
@@ -31,6 +34,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/web.Dockerfile
+    volumes: ["../web:/srv:ro", "./caddy:/etc/caddy:ro"]
     ports: ["127.0.0.1:${PORT:-8000}:8000"]
     read_only: true
     tmpfs: ["/data:mode=1777", "/config:mode=1777"]
@@ -48,11 +52,12 @@ services:
     # Only the web server can reach the API, so it may be believed about who is asking.
     command: >-
       uvicorn --factory service.api.app:create_app --host 0.0.0.0 --port 8000 --workers 2
-      --no-access-log --forwarded-allow-ips *
+      --no-access-log --forwarded-allow-ips * --timeout-graceful-shutdown 50
     environment:
       <<: *environment
       PROMETHEUS_MULTIPROC_DIR: /tmp/metrics # Where both processes add up their numbers.
     mem_limit: 1g
+    stop_grace_period: 1m # Let running uploads finish.
     healthcheck:
       test:
         - CMD
@@ -62,7 +67,8 @@ services:
       interval: 10s
       timeout: 6s
       retries: 3
-      start_period: 30s
+      start_period: 20s
+      start_interval: 1s
 
   worker:
     <<: *ours
@@ -71,6 +77,12 @@ services:
       --concurrency ${WORKERS:-2} --max-memory-per-child 1000000
     mem_limit: ${WORKER_MEMORY:-4g}
     stop_grace_period: 2m # Let running jobs finish.
+    healthcheck: # The worker touches this file every few seconds. See service/worker/app.py.
+      test: find /tmp/worker-is-alive -mmin -0.5 | grep -q .
+      interval: 10s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
 
   scheduler:
     <<: *ours
@@ -87,7 +99,7 @@ services:
       storage: { condition: service_healthy }
 
   database:
-    image: postgres:18-alpine
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     environment:
       POSTGRES_USER: steg
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
@@ -101,7 +113,7 @@ services:
       retries: 30
 
   queue:
-    image: redis:8-alpine
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     # Nothing is ever written to disk, because passwords pass through here (encrypted).
     command: >-
       redis-server --save "" --appendonly no --requirepass ${QUEUE_PASSWORD}
@@ -118,7 +130,7 @@ services:
       retries: 30
 
   storage:
-    image: chrislusf/seaweedfs:4.59
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
     # Only the S3 port knows passwords, so all other ports stay inside this container.
     command: >-
       server -dir=/data -ip=127.0.0.1 -ip.bind=127.0.0.1 -volume.max=0
@@ -139,16 +151,26 @@ services:
   prometheus: # Collects numbers from the API every 15 seconds and checks them for alerts.
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     command: >-
-      --config.file=/etc/prometheus/prometheus.yaml --storage.tsdb.path=/prometheus
+      --config.file=/monitoring/prometheus.yaml --storage.tsdb.path=/prometheus
       --storage.tsdb.retention.time=30d --storage.tsdb.retention.size=1GB
-    volumes:
-      - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
-      - ./monitoring/alerts.yaml:/etc/prometheus/alerts.yaml:ro
-      - metrics:/prometheus
+    volumes: ["./monitoring:/monitoring:ro", "metrics:/prometheus"]
     read_only: true
     cap_drop: [ALL]
     networks: [inside]
     mem_limit: 512m
+    restart: unless-stopped
+
+  machine: # Reports how full the disk and the memory of this computer are.
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+    command: >-
+      --path.rootfs=/machine --collector.disable-defaults --web.disable-exporter-metrics
+      --collector.filesystem --collector.meminfo --collector.cpu --collector.loadavg
+    volumes: ["/:/machine:ro"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [inside]
+    mem_limit: 64m
     restart: unless-stopped
 
   alertmanager: # Sends alerts to a phone. It is the only part that has to reach the internet.
@@ -158,10 +180,10 @@ services:
     command:
       - >-
         printf %s "$$WEBHOOK" > /tmp/webhook && exec alertmanager --storage.path=/tmp
-        --config.file=/etc/alertmanager/config.yaml --cluster.listen-address=
+        --config.file=/monitoring/alertmanager.yaml --cluster.listen-address=
     environment:
       WEBHOOK: ${ALERT_WEBHOOK:-http://127.0.0.1:9/nobody-is-listening}
-    volumes: ["./monitoring/alertmanager.yaml:/etc/alertmanager/config.yaml:ro"]
+    volumes: ["./monitoring:/monitoring:ro"]
     read_only: true
     tmpfs: /tmp
     cap_drop: [ALL]
@@ -174,16 +196,14 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
       GF_AUTH_ANONYMOUS_ENABLED: "true" # Everybody on this machine may look.
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/steg.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /settings/dashboards/steg.json
+      GF_PATHS_PROVISIONING: /settings
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
-    volumes:
-      - ./monitoring/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
-      - ./monitoring/grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
-      - ./monitoring/grafana/steg.json:/etc/grafana/provisioning/dashboards/steg.json:ro
+    volumes: ["./monitoring/grafana:/settings:ro"]
     ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
     networks: [inside, outside]
     mem_limit: 512m

@@ -1,0 +1,53 @@
+# What is different on a real server. How to set one up: docs/operations.md
+
+x-ours: &ours
+  image: ${REGISTRY:-ghcr.io/sashank3201/steganography}/steg-platform:${VERSION:?Start this with release.py}
+  build: !reset null
+
+services:
+  api: *ours
+  worker: *ours
+  scheduler: *ours
+  setup: *ours
+
+  web:
+    image: ${REGISTRY:-ghcr.io/sashank3201/steganography}/steg-web:${WEB_VERSION:?Start this with release.py}
+    build: !reset null
+    environment:
+      SITE: ${SITE:?Write the name of the website into deploy/.env}
+    # Only IPv4. Docker would hide the addresses of visitors with IPv6, and then all of them
+    # together could only log in as often as one.
+    ports: !override ["0.0.0.0:80:80", "0.0.0.0:443:443", "0.0.0.0:443:443/udp"]
+    tmpfs: !override ["/config:mode=1777"]
+    volumes: ["certificates:/data"]
+
+  backup: # Copies files between two storages. Only runs when backup.py asks for it.
+    image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
+    profiles: [backup]
+    # rclone wants passwords in a form of its own. "--" is only a placeholder for the name.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - RCLONE_CONFIG_BACKUP_PASSWORD=$$(rclone obscure "$$PASSWORD") exec rclone "$$@"
+      - --
+    environment:
+      PASSWORD: ${BACKUP_PASSWORD:-}
+      RCLONE_LOG_LEVEL: ERROR
+      RCLONE_CONFIG_STORAGE_TYPE: s3
+      RCLONE_CONFIG_STORAGE_PROVIDER: SeaweedFS
+      RCLONE_CONFIG_STORAGE_ENDPOINT: http://storage:8333
+      RCLONE_CONFIG_STORAGE_ACCESS_KEY_ID: steg
+      RCLONE_CONFIG_STORAGE_SECRET_ACCESS_KEY: ${STORAGE_PASSWORD}
+      RCLONE_CONFIG_ELSEWHERE_TYPE: s3
+      RCLONE_CONFIG_ELSEWHERE_PROVIDER: Other
+      RCLONE_CONFIG_ELSEWHERE_ENDPOINT: ${BACKUP_URL:-}
+      RCLONE_CONFIG_ELSEWHERE_REGION: ${BACKUP_REGION:-}
+      RCLONE_CONFIG_ELSEWHERE_ACCESS_KEY_ID: ${BACKUP_ACCESS_KEY:-}
+      RCLONE_CONFIG_ELSEWHERE_SECRET_ACCESS_KEY: ${BACKUP_SECRET_KEY:-}
+      # Encrypts everything, names included, before it leaves this server.
+      RCLONE_CONFIG_BACKUP_TYPE: crypt
+      RCLONE_CONFIG_BACKUP_REMOTE: elsewhere:${BACKUP_BUCKET:-}
+    networks: [inside, outside]
+
+volumes:
+  certificates:

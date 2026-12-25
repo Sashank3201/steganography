@@ -5,7 +5,7 @@ name: steg-dev
 
 services:
   database:
-    image: postgres:18-alpine
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     environment:
       POSTGRES_USER: steg
       POSTGRES_PASSWORD: test-only
@@ -18,7 +18,7 @@ services:
       retries: 60
 
   queue:
-    image: redis:8-alpine
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     command: redis-server --save "" --appendonly no --databases 100
     ports: ["127.0.0.1:56379:6379"]
     healthcheck:
@@ -27,7 +27,7 @@ services:
       retries: 60
 
   storage:
-    image: chrislusf/seaweedfs:4.59
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
     command: >-
       server -dir=/data -ip=127.0.0.1 -ip.bind=127.0.0.1 -volume.max=1000
       -master.volumeSizeLimitMB=64 -master.telemetry=false

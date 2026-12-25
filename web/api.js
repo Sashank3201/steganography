@@ -35,8 +35,8 @@ async function send(method, path, body) {
   if (!token) await becomeGuest();
   const isForm = body instanceof FormData;
   const headers = body && !isForm ? { "Content-Type": "application/json" } : {};
-  // If the connection breaks, we cannot know whether the request arrived. With the same key it can
-  // simply be sent again, and nothing is done twice.
+  // If something breaks on the way, we cannot know whether the request arrived. With the same key it
+  // can simply be sent again, and nothing is done twice.
   if (method === "POST") headers["Idempotency-Key"] = randomText();
   const request = { method, headers, body: body && !isForm ? JSON.stringify(body) : body };
 
@@ -44,8 +44,9 @@ async function send(method, path, body) {
     headers.Authorization = `Bearer ${token}`;
     try {
       const response = await fetch(path, request);
-      if (response.status !== 401 || attempt > 1) return response;
-      await becomeGuest(); // The old account is gone.
+      if (response.status === 401 && attempt === 1) await becomeGuest(); // The old account is gone.
+      else if (response.status === 502 && attempt < 3) await pause(500 * attempt);
+      else return response;
     } catch (error) {
       if (attempt === 3) throw new ApiError("The server cannot be reached. Are you online?");
       await pause(500 * attempt);

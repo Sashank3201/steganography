@@ -33,3 +33,14 @@ groups:
         for: 1m
         annotations:
           summary: "{{ $value }} jobs broke within five minutes. The log says where."
+
+      - alert: BackupMissing # Only if there ever was one.
+        expr: steg_last_backup_seconds > 26 * 3600
+        annotations:
+          summary: The last backup is {{ $value | humanizeDuration }} old.
+
+      - alert: DiskAlmostFull
+        expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes < 0.15
+        for: 5m
+        annotations:
+          summary: Only {{ $value | humanizePercentage }} of the disk is free.

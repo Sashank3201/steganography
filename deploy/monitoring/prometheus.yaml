@@ -11,3 +11,5 @@ alerting:
 scrape_configs:
   - job_name: api
     static_configs: [{ targets: ["api:8000"] }]
+  - job_name: machine
+    static_configs: [{ targets: ["machine:9100"] }]

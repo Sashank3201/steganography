@@ -3,11 +3,13 @@
 One more process, "celery -A service.worker.app beat", asks for the upkeep every minute.
 """
 
+import tempfile
 from functools import cache
+from pathlib import Path
 from uuid import UUID
 
 import cv2
-from celery.signals import setup_logging
+from celery.signals import heartbeat_sent, setup_logging, worker_ready
 
 from service import logs, queue
 from service.backend import Backend
@@ -26,6 +28,13 @@ app = queue.connect(Settings())
 def _log_as_json(**_: object) -> None:
     """Celery leaves the log alone if somebody else takes care of it."""
     logs.configure()
+
+
+@worker_ready.connect
+@heartbeat_sent.connect
+def _show_that_it_is_alive(**_: object) -> None:
+    """Touch a file every two seconds. Docker looks at it to see whether the worker is well."""
+    (Path(tempfile.gettempdir()) / "worker-is-alive").touch()
 
 
 @cache

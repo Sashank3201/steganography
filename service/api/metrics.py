@@ -49,6 +49,10 @@ _SECONDS = text("""
         WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
     FROM jobs WHERE finished_at > now() - interval '5 minutes' AND status = 'done' GROUP BY type
 """)
+_LAST_BACKUP = text("""
+    SELECT extract(epoch FROM now() - max(created_at)) FROM audit_logs
+    WHERE actor_id IS NULL AND action = 'backup.finished'
+""")
 
 
 class JobCollector(registries.Collector):
@@ -104,6 +108,13 @@ class JobCollector(registries.Collector):
             seconds.add_metric([kind, "0.5"], float(half))
             seconds.add_metric([kind, "0.95"], float(most))
         yield seconds
+
+        if (age := connection.scalar(_LAST_BACKUP)) is not None:
+            backup = GaugeMetricFamily(
+                "steg_last_backup_seconds", "How long ago the last backup was finished"
+            )
+            backup.add_metric([], float(age))
+            yield backup
 
 
 def export(engine: Engine) -> bytes:
