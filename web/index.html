@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Who leaked it?</title>
-<meta name="description" content="Leak a confidential page, damage it as much as you like, and see whether its invisible mark still gives you away.">
+<meta name="description" property="og:description" content="Leak a confidential page, damage it as much as you like, and see whether its invisible mark still gives you away.">
+<meta property="og:title" content="Who leaked it?">
+<meta property="og:image" content="/assets/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/icon.svg">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
@@ -87,6 +90,7 @@
       <h3>Before you share it</h3>
       <label for="original">The picture, JPEG or PNG</label>
       <input type="file" id="original" accept="image/jpeg,image/png" required>
+      <p class="small browser-only">Large pictures are made smaller here, to 4 megapixels. The full version keeps their size.</p>
       <label for="names">Who gets a copy? One name per line</label>
       <textarea id="names" rows="4" required placeholder="Amit, finance&#10;Maria, board"></textarea>
       <button>Make the copies</button>
@@ -156,6 +160,6 @@
   <p class="browser-only"><b>This page works without a server.</b> The program runs in your browser, and your pictures never leave it. Tell people when their copies are marked. <a href="terms.html">Terms and privacy</a></p>
   <p><a href="https://github.com/sashank3201/steganography">Source code and how it works</a><br><a class="server-only" href="/docs">API documentation</a></p>
 </footer>
-<p id="loading" role="status"></p>
+<p id="loading"></p>
 </body>
 </html>

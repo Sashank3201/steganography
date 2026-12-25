@@ -7,6 +7,8 @@ python3 standalone/build.py --vercel   writes it to .vercel/output, in the form 
 This needs nothing but Python. What comes from others is checked against its fingerprint.
 """
 
+from __future__ import annotations  # Macs come with an old version of Python.
+
 import argparse
 import hashlib
 import io
@@ -69,22 +71,26 @@ def main() -> None:
     parser.add_argument("--vercel", action="store_true", help="write what Vercel wants")
     parser.add_argument("--serve", action="store_true", help="show the page on this computer")
     parser.add_argument("--port", type=int, default=9000)
+    parser.add_argument("--address", default="", help="where the page will be, for link previews")
     arguments = parser.parse_args()
 
     if arguments.vercel:
-        build(VERCEL / "static")
+        build(VERCEL / "static", arguments.address)
         (VERCEL / "config.json").write_text(json.dumps(vercel_settings(), indent=2))
         return
-    build(DIST)
+    build(DIST, arguments.address)
     if arguments.serve:
         serve(arguments.port)
 
 
-def build(folder: Path) -> None:
+def build(folder: Path, address: str) -> None:
     shutil.rmtree(folder, ignore_errors=True)
     shutil.copytree(ROOT / "web", folder, ignore=shutil.ignore_patterns("docs"))
     for page in ("index.html", "terms.html"):
         replace(folder / page, 'data-runs="server"', 'data-runs="browser"')
+    # Other websites only show the picture of a link if they get its full address.
+    picture = "/assets/preview.jpg"
+    replace(folder / "index.html", f'"{picture}"', f'"{address}{picture}"')
     shutil.copy(HERE / "api.js", folder)
 
     program = python_with_packages() | {"engine.zip": our_code()}

@@ -37,7 +37,7 @@ h2 { font-size: clamp(28px, 3.2vw, 40px); letter-spacing: -.015em; }
 h3 { font-size: 21px; }
 p { margin: 0 0 1em; max-width: 34em; }
 .small { font-size: 15px; color: var(--quiet); }
-button ~ .small, input + .small { margin-top: 8px; }
+button ~ .small, input ~ .small, .server-only + .small { margin-top: 8px; }
 a { color: inherit; text-underline-offset: .2em; }
 a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }

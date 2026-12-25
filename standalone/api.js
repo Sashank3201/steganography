@@ -10,7 +10,7 @@ export class Problem extends Error {}
 
 /** Give everybody a copy with a mark of their own. */
 export async function markCopies(picture, names, { remember = false } = {}) {
-  const { original, key, copies, archive } = await run("mark", await bytesOf(picture), names);
+  const { original, key, copies } = await run("mark", await bytesOf(picture), names);
   const id = crypto.randomUUID();
   const campaign = { original, key, names };
   campaigns.set(id, campaign);
@@ -18,7 +18,7 @@ export async function markCopies(picture, names, { remember = false } = {}) {
   return {
     id,
     copies: copies.map((copy, index) => ({ name: names[index], load: async () => png(copy) })),
-    loadAll: async () => new Blob([archive], { type: "application/zip" }),
+    loadAll: async () => new Blob([await run("pack", names, copies)], { type: "application/zip" }),
   };
 }
 
@@ -57,6 +57,7 @@ if (!navigator.connection?.saveData) start();
 function start() {
   worker = new Worker("worker.js", { type: "module" });
   worker.addEventListener("message", ({ data }) => (data.state ? show(data) : answer(data)));
+  worker.addEventListener("error", () => show({ state: "failed" }));
 }
 
 function run(task, ...values) {

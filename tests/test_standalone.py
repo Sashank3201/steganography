@@ -81,7 +81,7 @@ def test_the_archive_has_a_harmless_name_for_everybody(program: Path) -> None:
         """
 import zipfile
 made = run("mark", photo, names)["result"]
-archive = zipfile.ZipFile(io.BytesIO(made["archive"]))
+archive = zipfile.ZipFile(io.BytesIO(run("pack", names, made["copies"])["result"]))
 assert archive.read(archive.namelist()[2]) == made["copies"][2]
 print(archive.namelist())
 """,
@@ -117,20 +117,82 @@ huge = io.BytesIO()
 Image.new("RGB", (4001, 4001)).save(huge, "PNG")
 print(run("read", photo, "correct horse battery")["problem"])
 print(run("check", photo)["problem"])
-print(run("mark", huge.getvalue(), names)["problem"])
+print(run("check", huge.getvalue())["problem"])
 print(run("mark", b"This is not a picture.", names)["problem"])
-print(run("mark", photo, ["Somebody"] * 21)["problem"])
+print(run("mark", photo[:-2000], names)["problem"])
+print(run("mark", photo, [f"Person {number}" for number in range(21)])["problem"])
+print(run("mark", photo, [])["problem"])
+print(run("mark", photo, ["Tom", "Amit", "Tom"])["problem"])
 print(run("hide", photo, "Hello", "short")["problem"])
 """,
     )
 
-    read, check, huge, text, many, password = result.splitlines()
+    read, check, huge, text, damaged, many, nobody, twice, password = result.splitlines()
     assert "needs a PNG file" in read
     assert "needs a PNG file" in check
     assert "16 megapixels" in huge
     assert "JPEG" in text
-    assert "at most 20 copies" in many
+    assert "damaged" in damaged
+    assert "1 to 20 people" in many
+    assert "1 to 20 people" in nobody
+    assert "same name" in twice
     assert "12" in password
+
+
+def test_large_pictures_are_made_smaller(program: Path) -> None:
+    """Phones take pictures that would need too much time and memory in a browser."""
+    result = in_the_browser(
+        program,
+        """
+sizes = {}
+for kind, size in ("JPEG", (3200, 2000)), ("PNG", (3200, 2000)), ("WEBP", (2000, 3200)):
+    large = io.BytesIO()
+    Image.open(io.BytesIO(photo)).resize(size).save(large, kind)
+    made = run("mark", large.getvalue(), names)["result"]
+    print(Image.open(io.BytesIO(made["copies"][0])).size)
+    leak = as_leak(made["copies"][1], scale=0.5)
+    found = run("trace", made["original"], made["key"], names, leak)["result"]
+    assert found["best_match"]["recipient"] == "Maria"
+""",
+    )
+
+    assert result.splitlines() == ["(2529, 1581)", "(2529, 1581)", "(1581, 2529)"]
+
+
+def test_a_leak_may_be_larger_than_the_copy(program: Path) -> None:
+    result = in_the_browser(
+        program,
+        """
+made = run("mark", photo, names)["result"]
+leak = as_leak(made["copies"][2], quality=85, scale=7)
+assert Image.open(io.BytesIO(leak)).width == 4480
+print(run("trace", made["original"], made["key"], names, leak)["result"]["summary"])
+""",
+    )
+
+    assert result == "This was made from the copy of ../Tom."
+
+
+def test_too_little_memory_is_explained(program: Path) -> None:
+    result = in_the_browser(
+        program,
+        """
+import cv2
+from standalone import in_browser
+
+def full(*_):
+    raise MemoryError
+
+def full_in_opencv(*_):
+    raise cv2.error("OpenCV(4.11.0): Insufficient memory")
+
+for error in full, full_in_opencv:
+    in_browser.describe = error
+    print(run("check", photo)["problem"])
+""",
+    )
+
+    assert result.splitlines() == ["Your browser does not have enough memory for this picture."] * 2
 
 
 def test_a_changed_download_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -150,16 +212,17 @@ def test_the_same_code_is_always_packed_in_the_same_way() -> None:
 def test_pictures_from_phones_stay_upright(program: Path) -> None:
     exif = Image.Exif()
     exif[0x0112] = 6  # Taken with the phone turned by 90 degrees.
-    turned = io.BytesIO()
-    Image.open(program / "photo.jpg").save(turned, "JPEG", exif=exif)
-    (program / "turned.jpg").write_bytes(turned.getvalue())
+    with Image.open(program / "photo.jpg") as image:
+        image.save(program / "turned.jpg", exif=exif)
+        image.resize((3200, 2400)).save(program / "large.jpg", exif=exif)
 
     result = in_the_browser(
         program,
         """
-made = run("mark", Path("turned.jpg").read_bytes(), names)["result"]
-print(Image.open(io.BytesIO(made["copies"][0])).size)
+for name in "turned.jpg", "large.jpg":
+    made = run("mark", Path(name).read_bytes(), names)["result"]
+    print(Image.open(io.BytesIO(made["copies"][0])).size)
 """,
     )
 
-    assert result == "(480, 640)"
+    assert result.splitlines() == ["(480, 640)", "(1732, 2309)"]
