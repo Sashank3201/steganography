@@ -44,6 +44,20 @@ def test_a_stranger_can_trace_a_leak_without_signing_up(browser: Browser) -> Non
     context.close()
 
 
+def test_a_stranger_gets_strict_rules_for_the_browser(browser: Browser) -> None:
+    """They only count if the web server sends them, and every web server has its own settings."""
+    context = browser.new_context(base_url=PAGE)
+    headers = context.request.get("/").headers
+    context.close()
+
+    rules = headers["content-security-policy"]
+    assert "default-src 'none'" in rules
+    assert "connect-src 'self'" in rules
+    assert "'unsafe-" not in rules
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["referrer-policy"] == "no-referrer"
+
+
 def test_a_damaged_copy_is_still_recognised(page: Page) -> None:
     hand_out(page)
     page.get_by_label("Maria, board").uncheck()
