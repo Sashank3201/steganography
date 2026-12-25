@@ -15,6 +15,8 @@ RUN uv sync --locked --no-dev --no-editable --extra service
 FROM python:3.12-slim-trixie
 # Without a shell or a home directory, and without any rights.
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin steg
+# Nothing is ever installed in here, so there is no need for an installer and its holes.
+RUN pip uninstall --yes --root-user-action ignore pip
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 # There is one worker process for every core, so NumPy must not use several in each of them.

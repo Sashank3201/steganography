@@ -11,28 +11,76 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Everything from others is pinned by its fingerprint. A tag can be moved to another version, and
+# attackers have done exactly that, even with a security scanner. Dependabot suggests updates.
+env:
+  PROMETHEUS: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+  SEMGREP: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+  TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - run: docker compose -f deploy/compose.dev.yaml up --detach --wait
-      - run: uv sync --locked --group bench --extra service
-      - run: uv run ruff check
-      - run: uv run ruff format --check
-      - run: uv run mypy
-      - run: uv run pytest --cov -n auto
+      - run: uv sync --locked --all-groups --extra service
+      - run: uv run --no-sync ruff check
+      - run: uv run --no-sync ruff format --check
+      - run: uv run --no-sync mypy
+      - run: uv run --no-sync pytest --cov -n auto
+      - name: Test the alerts
+        run: >-
+          docker run --rm --network none --volume "$PWD/deploy/monitoring:/rules:ro" --workdir /rules
+          --entrypoint promtool "$PROMETHEUS" test rules alerts.test.yaml
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - run: uv sync --locked --only-group security
+      - name: Look for risky code (Bandit)
+        run: uv run --no-sync bandit --recursive --severity-level medium engine cli service deploy examples
+      - name: Look for risky code (Semgrep)
+        run: >-
+          docker run --rm --volume "$PWD:/src" "$SEMGREP" semgrep scan --error --metrics off
+          --config p/python --config p/security-audit --config p/secrets --config p/javascript
+          --config p/dockerfile --config p/docker-compose --config p/github-actions
+          --config .semgrep.yaml
+      - name: Look for libraries with known holes (pip-audit)
+        # Ignored: Pillow's ImageMath crashes when it divides certain TIFF images by -1. Nothing here
+        # uses ImageMath or opens TIFF files, and there is no fixed version yet.
+        run: |
+          uv export --locked --all-groups --extra service --no-emit-project --output-file requirements.txt --quiet
+          uv run --no-sync pip-audit --disable-pip --require-hashes --requirement requirements.txt \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9
+
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - run: uv sync --locked --all-groups --extra service
+      - run: uv run --no-sync python -m tests.fuzz --seconds 60 2> /dev/null
 
   system: # Starts everything like a user would, and traces a leak through the API.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - run: python3 deploy/create_env.py
-      - run: docker compose up --build --detach --wait
+      - run: docker compose build
+      - name: Look for known holes in the finished image (Trivy)
+        run: >-
+          docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image
+          --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 steg-platform
+      - run: docker compose up --detach --wait
       - run: uv run examples/trace_a_leak.py
       - run: docker compose logs
         if: always()

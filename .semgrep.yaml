@@ -1,0 +1,33 @@
+# Rules that only make sense in this project. The general ones come from Semgrep's own collection.
+rules:
+  - id: load-only-what-belongs-to-the-account
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Load things by ID with owned(), which checks who they belong to. Otherwise, anybody who knows
+      or guesses an ID can read what belongs to somebody else.
+    paths:
+      include: ["/service/api/"]
+    patterns:
+      - pattern-either:
+          - pattern: session.get($KIND, ...)
+          - pattern: session.get_one($KIND, ...)
+          - pattern: select($KIND).where($KIND.id == $ID, ...)
+      - metavariable-regex:
+          metavariable: $KIND
+          regex: ^(ApiKey|Campaign|File|Job|Recipient|TraceResult|User)$
+
+  - id: never-log-secrets
+    languages: [python]
+    severity: ERROR
+    message: Passwords, messages and keys must never reach the log.
+    paths:
+      include: ["/service/", "/engine/", "/cli/"]
+    patterns:
+      - pattern: $LOG.$LEVEL(..., $VALUE, ...)
+      - metavariable-regex:
+          metavariable: $LOG
+          regex: ^(_?log|logging|logger)$
+      - metavariable-regex:
+          metavariable: $VALUE
+          regex: .*(password|secret|message_base64|token|key\b).*
