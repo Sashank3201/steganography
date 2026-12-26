@@ -170,15 +170,14 @@ def test_the_usual_ways_of_leaking_do_not_help(page: Page, way: str) -> None:
     assert "It was the copy of Maria, board" in verdict(page)
 
 
-def test_a_real_screenshot_can_be_pasted(page: Page) -> None:
+def test_a_real_screenshot_can_be_pasted(page: Page, problems: list[str]) -> None:
     """The visitor takes it with any program they like, and presses Ctrl+V."""
     hand_out(page)
     page.get_by_label("Maria, board").uncheck()
     page.get_by_label("Tom, law firm").check()
     page.get_by_role("button", name="Start over").click()
     expect(page.locator("#facts")).to_contain_text("1302 pixels")
-    # Without this option, the tool adds a style of its own, which the rules of the page forbid.
-    screenshot = base64.b64encode(page.screenshot(caret="initial")).decode()
+    screenshot = base64.b64encode(page.screenshot()).decode()
 
     paste = """picture => {
         const bytes = Uint8Array.from(atob(picture), (character) => character.charCodeAt(0));
@@ -192,6 +191,9 @@ def test_a_real_screenshot_can_be_pasted(page: Page) -> None:
     text = answer(page)
     assert "It was the copy of Tom, law firm" in text
     assert "nothing but the picture that you brought" in text
+    # In the engine of Safari, Playwright adds a style of its own to take a screenshot, and the
+    # rules of the page forbid that.
+    problems[:] = [problem for problem in problems if "apply a stylesheet" not in problem]
 
 
 def test_everybody_who_blended_their_copies_is_named(page: Page) -> None:
@@ -351,7 +353,7 @@ def test_the_demo_fits_on_a_phone(page: Page) -> None:
     assert page.evaluate(width) == 360
 
 
-def test_everything_works_without_internet(browser: Browser, has_server: bool) -> None:
+def test_a_stranger_can_switch_off_the_internet(browser: Browser, has_server: bool) -> None:
     """If it works while the internet is switched off, nothing can be sent anywhere."""
     if has_server or browser.browser_type.name != "chromium":
         pytest.skip("Only for the version without a server. Here, only Chrome can be switched off.")

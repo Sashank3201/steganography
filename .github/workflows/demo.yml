@@ -19,7 +19,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run --no-sync playwright install --with-deps firefox webkit
       - name: Trace a leak in Chrome, Firefox and the engine of Safari
-        run: | # Only one test, because every visit loads 30 MB.
+        run: | # Only a few tests, because every visit loads 30 MB.
           for engine in chromium firefox webkit; do
             ENGINE=$engine uv run --no-sync pytest tests/browser -k stranger
           done
