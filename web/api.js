@@ -2,13 +2,15 @@
  * Lets the server do the work, as a guest who is forgotten after a day.
  *
  * There is a second version of this file, which does the work itself: standalone/api.js. The page
- * cannot tell the difference, so both have to offer the same five functions.
+ * cannot tell the difference, so both have to offer the same six functions.
  */
 
 let token = localStorage.getItem("token");
 
 /** Something the user should read. */
 export class Problem extends Error {}
+
+const recent = new Map();
 
 /** Give everybody a copy with a mark of their own. */
 export async function markCopies(picture, names) {
@@ -17,12 +19,14 @@ export async function markCopies(picture, names) {
   const created = await post("/v1/campaigns", order);
   await resultOf(created.job_id);
   const campaign = await get(`/v1/campaigns/${created.id}`);
+  const copies = campaign.recipients.map((person) => ({
+    name: person.label,
+    load: () => download(`/v1/files/${person.marked_file_id}/content`),
+  }));
+  recent.set(campaign.id, { original: picture, copies });
   return {
     id: campaign.id,
-    copies: campaign.recipients.map((person) => ({
-      name: person.label,
-      load: () => download(`/v1/files/${person.marked_file_id}/content`),
-    })),
+    copies,
     loadAll: () => download(`/v1/campaigns/${campaign.id}/copies`),
   };
 }
@@ -33,12 +37,20 @@ export async function traceLeak(campaign, leak) {
   return resultOf(job.id);
 }
 
-/** Return the picture with a message in it. */
+/** Return the original and the copies of some people again, unless this was before a reload. */
+export async function picturesOf(id, wanted) {
+  if (!recent.has(id)) return null;
+  const { original, copies } = recent.get(id);
+  const theirs = copies.filter(({ name }) => wanted.includes(name));
+  return { original, copies: await Promise.all(theirs.map(({ load }) => load())) };
+}
+
+/** Return the picture with a message in it, and the same picture without it. */
 export async function hideMessage(picture, message, password, mode) {
   const file = await upload(picture);
   const job = await post("/v1/stego/embed", { file_id: file.id, message, password, mode });
   const result = await resultOf(job.id);
-  return download(`/v1/files/${result.file_id}/content`);
+  return { before: picture, picture: await download(`/v1/files/${result.file_id}/content`) };
 }
 
 /** Return the message as a text, or as a file if it is not one. */

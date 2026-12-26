@@ -2,7 +2,7 @@
  * Does the work right here, in the browser, and sends nothing anywhere.
  *
  * It takes the place of web/api.js, which asks the server. The page cannot tell the difference, so
- * both have to offer the same five functions.
+ * both have to offer the same six functions.
  */
 
 /** Something the user should read. */
@@ -13,10 +13,12 @@ export async function markCopies(picture, names, { remember = false } = {}) {
   const { original, key, copies } = await run("mark", await bytesOf(picture), names);
   const id = crypto.randomUUID();
   const campaign = { original, key, names };
+  run("warm_up", original); // Tracing will be faster if this happens while the visitor still reads.
   campaigns.set(id, campaign);
   if (remember) await write(id, campaign);
   return {
     id,
+    original: png(original),
     copies: copies.map((copy, index) => ({ name: names[index], load: async () => png(copy) })),
     loadAll: async () => new Blob([await run("pack", names, copies)], { type: "application/zip" }),
   };
@@ -30,9 +32,17 @@ export async function traceLeak(id, leak) {
   return run("trace", original, key, names, await bytesOf(leak));
 }
 
-/** Return the picture with a message in it. */
+/** Return the original and the copies of some people again. */
+export async function picturesOf(id, wanted) {
+  const { original, key, names } = campaigns.get(id) ?? (await read(id));
+  const copies = await run("copies", original, key, wanted.map((name) => names.indexOf(name)));
+  return { original: png(original), copies: copies.map(png) };
+}
+
+/** Return the picture with a message in it, and the same picture without it. */
 export async function hideMessage(picture, message, password) {
-  return png(await run("hide", await bytesOf(picture), message, password));
+  const { before, after } = await run("hide", await bytesOf(picture), message, password);
+  return { before: png(before), picture: png(after) };
 }
 
 /** Return the message as a text, or as a file if it is not one. */
@@ -76,16 +86,21 @@ function answer({ id, result, problem, error }) {
   else resolve(result);
 }
 
+/** Tell the page how far the program is. */
 function show({ state, done, total, error }) {
-  const megabytes = (bytes) => Math.round(bytes / 1e6);
-  const texts = {
-    loading: `Loading the program: ${megabytes(done)} of ${megabytes(total)} MB. Only the first time.`,
-    starting: "Starting the program …",
-    ready: "",
-    failed: "The program could not be loaded. Reload the page, or try a newer browser.",
-  };
-  document.querySelector("#loading").textContent = texts[state];
+  // Whoever has been here before has everything already, so there is nothing to wait for.
+  if (state === "loading" && navigator.serviceWorker?.controller) state = "starting";
+  dispatchEvent(new CustomEvent("program", { detail: { state, done, total } }));
   if (error) console.error(error);
+  if (state === "ready") keep().catch(() => {}); // Some browsers cannot, and it works anyway.
+}
+
+/** Keep everything for the next time. After that, the page no longer needs the internet. */
+async function keep() {
+  if (!navigator.serviceWorker || navigator.connection?.saveData) return;
+  await navigator.serviceWorker.register("offline.js");
+  await navigator.serviceWorker.ready;
+  dispatchEvent(new CustomEvent("program", { detail: { state: "kept" } }));
 }
 
 // What tracing needs: the original and the key. This browser keeps it, and nobody else ever sees it.

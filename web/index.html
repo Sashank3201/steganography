@@ -2,19 +2,22 @@
 <html lang="en" data-runs="server">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width">
+<meta name="viewport" content="width=device-width, viewport-fit=cover">
 <title>Who leaked it?</title>
 <meta name="description" property="og:description" content="Leak a confidential page, damage it as much as you like, and see whether its invisible mark still gives you away.">
 <meta property="og:title" content="Who leaked it?">
 <meta property="og:image" content="/assets/preview.jpg">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffdc00" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d1c17" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="assets/icon.svg">
+<link rel="preload" href="assets/league-gothic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
 <header>
-  <a class="name" href="#trace">steg-platform</a>
+  <a class="name" href="#trace"><img src="assets/icon.svg" width="34" height="34" alt=""><span>steg-platform</span></a>
   <nav aria-label="Tools">
     <a href="#trace">Trace a leak</a>
     <a href="#hide">Hide a message</a>
@@ -23,143 +26,191 @@
   </nav>
 </header>
 
-<noscript><p class="band">This page needs JavaScript. The <a href="/docs">API</a> works without it.</p></noscript>
+<noscript><p class="band">This page needs JavaScript.</p></noscript>
 
 <main>
 <div id="trace" class="view">
-  <section class="desk band" id="desk" data-step="start" aria-label="Demo">
-    <div class="words">
-      <div data-on="start">
-        <h1>Who leaked it?</h1>
-        <p>Five people get the same confidential page. Every copy carries an invisible mark of its own. Leak one, damage it as much as you like, and see whether we still find out whose it was.</p>
-        <button id="hand-out" class="main">Hand out five copies</button>
-        <p class="small server-only">No sign-up. Everything is deleted after a day.</p>
-        <p class="small browser-only">No sign-up, and nothing is uploaded. Your browser does all the work.</p>
+  <section id="desk" data-step="start" aria-label="Demo">
+
+    <div class="poster lamp" id="poster" data-on="start">
+      <div class="layer">
+        <h1>Who leaked <span>it?</span></h1>
+        <div class="fan" aria-hidden="true">
+          <figure><figcaption>Amit</figcaption><img src="assets/sample.jpg" width="1200" height="1302" alt=""></figure>
+          <figure><figcaption>Maria</figcaption><img src="assets/sample.jpg" width="1200" height="1302" alt=""></figure>
+          <figure><figcaption>Tom</figcaption><img src="assets/sample.jpg" width="1200" height="1302" alt=""></figure>
+          <figure><figcaption>Ines</figcaption><img src="assets/sample.jpg" width="1200" height="1302" alt=""></figure>
+          <figure><figcaption>Kofi</figcaption><img src="assets/sample.jpg" width="1200" height="1302" alt=""></figure>
+        </div>
+        <div class="lead">
+          <p>Five people got this confidential page. The copies look the same, but each one carries an invisible mark. Leak one, damage it as much as you like, and see whether it still gives you away.</p>
+          <button id="hand-out" class="main">Hand out five copies</button>
+          <p id="handing" class="small" role="status"></p>
+          <p class="small server-only">No sign-up. Everything is deleted after a day.</p>
+          <p class="small browser-only">No sign-up, and nothing is uploaded. Your browser does all the work.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="split" data-on="choose result">
+      <div class="panel">
+        <form data-on="choose" id="leak">
+          <h1 tabindex="-1">You are the leaker</h1>
+          <fieldset id="people">
+            <legend>Whose copy do you leak? Pick several to blend them.</legend>
+          </fieldset>
+          <fieldset id="damage">
+            <legend>What do you do to it?</legend>
+            <div class="presets">
+              <button type="button" data-preset="chat">Chat app</button>
+              <button type="button" data-preset="scan">Scanner</button>
+              <button type="button" data-preset="wreck">Wreck it</button>
+              <button type="button" class="plain" data-preset="none">Start over</button>
+            </div>
+            <div class="sliders">
+              <label for="crop">Cut off the edges</label>
+              <input type="range" id="crop" min="0" max="40" value="10">
+              <output for="crop"></output>
+              <label for="size">Shrink it to</label>
+              <input type="range" id="size" min="15" max="100" value="80">
+              <output for="size"></output>
+              <label for="quality">JPEG quality</label>
+              <input type="range" id="quality" min="5" max="95" value="60">
+              <output for="quality"></output>
+              <label for="turn">Turn it</label>
+              <input type="range" id="turn" min="-10" max="10" step="0.5" value="0">
+              <output for="turn"></output>
+            </div>
+            <label class="tick"><input type="checkbox" id="grey"> Black and white</label>
+          </fieldset>
+          <div class="action"><button class="main">Find the leaker</button></div>
+        </form>
+
+        <div data-on="result" id="verdict" tabindex="-1">
+          <h1></h1>
+          <p class="why"></p>
+          <div class="scores" aria-label="How much of each mark was found"></div>
+          <p class="risk small"></p>
+          <button id="again" class="main">Damage it more</button>
+          <p class="record small"></p>
+        </div>
+        <p id="status" role="status" class="small"></p>
       </div>
 
-      <form data-on="choose" id="leak">
-        <h1>You are the leaker</h1>
-        <fieldset id="people">
-          <legend>Whose copy do you leak? Pick several to blend them.</legend>
-        </fieldset>
-        <fieldset id="damage">
-          <legend>What do you do to it?</legend>
-          <label for="crop">Cut off the edges</label>
-          <input type="range" id="crop" min="0" max="40" value="10">
-          <output for="crop"></output>
-          <label for="size">Shrink it to</label>
-          <input type="range" id="size" min="15" max="100" value="80">
-          <output for="size"></output>
-          <label for="quality">JPEG quality</label>
-          <input type="range" id="quality" min="5" max="95" value="60">
-          <output for="quality"></output>
-          <label for="turn">Turn it</label>
-          <input type="range" id="turn" min="-10" max="10" step="0.5" value="0">
-          <output for="turn"></output>
-          <p class="small">Or drag over the page to black out parts of it.</p>
-        </fieldset>
-        <button class="main">Find the leaker</button>
+      <div class="stage" id="stage"><div class="inner">
+        <figure class="sheet lamp" id="sheet">
+          <canvas id="picture" width="1200" height="1302" role="img" aria-label="The page as you leak it"></canvas>
+          <canvas id="night" class="night" width="1200" height="1302" aria-hidden="true"></canvas>
+        </figure>
+        <div class="tools">
+          <p id="facts"></p>
+          <button type="button" id="black-out" class="plain touch-only" data-on="choose" aria-pressed="false">Black out parts</button>
+          <button type="button" id="undo" class="plain" data-on="choose" hidden>Undo the last box</button>
+          <button type="button" id="show-mark" class="plain" data-on="choose" aria-pressed="false">Show the mark</button>
+        </div>
+      </div></div>
+
+      <form class="real band" data-on="choose" id="real-leak">
+        <div>
+          <h2>Or leak it for real</h2>
+          <p>Save this copy and send it to yourself through a chat app. Or simply take a screenshot of the page above. Then bring back what is left of it.</p>
+          <button type="button" id="save-copy">Save this copy</button>
+        </div>
+        <div>
+          <label class="drop"><input type="file" id="real" accept="image/*" aria-label="The leak"><span class="hint"><b>Drop it here,</b> paste it, or <u>choose a file</u></span></label>
+          <p id="real-status" class="small" role="status"></p>
+        </div>
       </form>
-
-      <div data-on="result" id="verdict" tabindex="-1">
-        <h1></h1>
-        <p class="why"></p>
-        <div class="scores" aria-label="How well each mark fits"></div>
-        <p class="risk small"></p>
-        <button id="again" class="main">Damage it more</button>
-      </div>
-      <p id="status" role="status" class="small"></p>
     </div>
-
-    <div class="sheets" data-on="start" aria-hidden="true">
-      <img src="assets/sample.jpg" width="1200" height="1302" alt="">
-      <img src="assets/sample.jpg" width="1200" height="1302" alt="">
-      <img src="assets/sample.jpg" width="1200" height="1302" alt="">
-      <img src="assets/sample.jpg" width="1200" height="1302" alt="">
-      <img src="assets/sample.jpg" width="1200" height="1302" alt="">
-    </div>
-    <figure data-on="choose result">
-      <canvas id="picture" width="1200" height="1302" role="img" aria-label="The page as you leak it"></canvas>
-      <figcaption><span id="facts"></span> <button type="button" id="show-mark" class="plain" aria-pressed="false">Show the mark</button></figcaption>
-    </figure>
   </section>
 
   <section class="band own" aria-labelledby="own-title">
-    <h2 id="own-title">With your own picture</h2>
+    <h2 id="own-title">Do it with your own picture</h2>
     <form id="mark">
       <h3>Before you share it</h3>
-      <label for="original">The picture, JPEG or PNG</label>
-      <input type="file" id="original" accept="image/jpeg,image/png" required>
+      <label class="drop"><input type="file" id="original" accept="image/jpeg,image/png" required aria-label="The picture, JPEG or PNG"><span class="hint"><b>Drop a picture here,</b> paste it, or <u>choose a file</u></span></label>
       <p class="small browser-only">Large pictures are made smaller here, to 4 megapixels. The full version keeps their size.</p>
       <label for="names">Who gets a copy? One name per line</label>
       <textarea id="names" rows="4" required placeholder="Amit, finance&#10;Maria, board"></textarea>
-      <button>Make the copies</button>
+      <button class="main">Make the copies</button>
       <div class="answer" role="status"></div>
     </form>
     <form id="find">
       <h3>When one has leaked</h3>
-      <label for="found">The picture you found</label>
-      <input type="file" id="found" accept="image/jpeg,image/png,image/webp" required disabled>
-      <button disabled>Find out whose copy it was</button>
+      <label class="drop"><input type="file" id="found" accept="image/jpeg,image/png,image/webp" required disabled aria-label="The picture you found"><span class="hint"><b>Drop the leak here,</b> paste it, or <u>choose a file</u></span></label>
+      <button class="main" disabled>Find out whose copy it was</button>
       <div class="answer" role="status">Make copies first. This page remembers them for a day.</div>
     </form>
   </section>
 </div>
 
-<section id="hide" class="view band tool" aria-labelledby="hide-title" hidden>
-  <h1 id="hide-title">Hide a message</h1>
-  <p>It is encrypted with your password and spread over the picture where changes are hardest to notice.</p>
-  <form>
-    <label for="cover">The picture, JPEG or PNG</label>
-    <input type="file" id="cover" accept="image/jpeg,image/png">
-    <p class="small">Without one, a sample photo is used.</p>
-    <label for="message">Your message</label>
-    <textarea id="message" rows="4" required maxlength="100000"></textarea>
-    <label for="new-password">A password with at least 12 characters</label>
-    <input type="password" id="new-password" minlength="12" maxlength="1000" autocomplete="new-password" required>
-    <fieldset class="server-only">
-      <legend>What matters more?</legend>
-      <label class="choice"><input type="radio" name="mode" value="secret" checked> <span><b>That nobody notices.</b> Send the picture as a file. Saving it again destroys the message.</span></label>
-      <label class="choice"><input type="radio" name="mode" value="robust"> <span><b>That it arrives.</b> It survives being saved as JPEG again, but a detector sees it at once. JPEG only.</span></label>
-    </fieldset>
-    <p class="small browser-only">Send the picture as a file. Saving it again destroys the message. The full version can also hide messages that survive that.</p>
-    <button class="main">Hide it</button>
+<section id="hide" class="view" aria-labelledby="hide-title" hidden>
+  <form class="split tool" id="hide-form">
+    <div class="panel">
+      <h1 id="hide-title">Hide a message</h1>
+      <p class="server-only">It is encrypted with your password and spread over the picture where changes are hardest to notice.</p>
+      <p class="browser-only">It is encrypted with your password and spread over the whole picture. Only the password shows where.</p>
+    </div>
+    <div class="stage"><div class="inner">
+      <label class="drop"><input type="file" id="cover" accept="image/jpeg,image/png" aria-label="The picture, JPEG or PNG"><img src="assets/sample-photo.jpg" width="1200" height="768" alt=""><span class="hint">A sample photo. <b>Drop one of your own,</b> paste it, or <u>choose a file</u></span></label>
+      <div class="result" hidden></div>
+    </div></div>
+    <div class="panel">
+      <label for="message">Your message</label>
+      <textarea id="message" rows="4" required maxlength="100000"></textarea>
+      <label for="new-password">A password with at least 12 characters</label>
+      <input type="password" id="new-password" minlength="12" maxlength="1000" autocomplete="new-password" required>
+      <fieldset class="server-only">
+        <legend>What matters more?</legend>
+        <label class="choice"><input type="radio" name="mode" value="secret" checked> <span><b>That nobody notices.</b> Send the picture as a file. Saving it again destroys the message.</span></label>
+        <label class="choice"><input type="radio" name="mode" value="robust"> <span><b>That it arrives.</b> It survives being saved as JPEG again, but a detector sees it at once. JPEG only.</span></label>
+      </fieldset>
+      <button class="main">Hide it</button>
+      <div class="answer" role="status"></div>
+    </div>
   </form>
-  <div class="answer" role="status"></div>
 </section>
 
-<section id="read" class="view band tool" aria-labelledby="read-title" hidden>
-  <h1 id="read-title">Read a message</h1>
-  <p>You need the picture exactly as it was sent, and the password.</p>
-  <form>
-    <label for="stego">The picture</label>
-    <input type="file" id="stego" accept="image/jpeg,image/png" required>
-    <p class="small browser-only">A PNG file. The full version also reads JPEG.</p>
-    <label for="password">The password</label>
-    <input type="password" id="password" maxlength="1000" autocomplete="off" required>
-    <button class="main">Read it</button>
+<section id="read" class="view" aria-labelledby="read-title" hidden>
+  <form class="split tool" id="read-form">
+    <div class="panel">
+      <h1 id="read-title">Read a message</h1>
+      <p>You need the picture exactly as it was sent, and the password.</p>
+    </div>
+    <div class="stage"><div class="inner">
+      <label class="drop"><input type="file" id="stego" accept="image/jpeg,image/png" required aria-label="The picture"><span class="hint"><b>Drop the picture here,</b> paste it, or <u>choose a file</u><small class="browser-only">A PNG file. The full version also reads JPEG.</small></span></label>
+    </div></div>
+    <div class="panel">
+      <label for="password">The password</label>
+      <input type="password" id="password" maxlength="1000" autocomplete="off" required>
+      <button class="main">Read it</button>
+      <div class="answer" role="status"></div>
+    </div>
   </form>
-  <div class="answer" role="status"></div>
 </section>
 
-<section id="check" class="view band tool" aria-labelledby="check-title" hidden>
-  <h1 id="check-title">Check a picture</h1>
-  <p>Hiding something leaves traces in the statistics of a picture. This looks for them, without any password.</p>
-  <form>
-    <label for="suspect">The picture</label>
-    <input type="file" id="suspect" accept="image/jpeg,image/png" required>
-    <p class="small browser-only">A PNG file. The full version also checks JPEG.</p>
-    <button class="main">Look for traces</button>
+<section id="check" class="view" aria-labelledby="check-title" hidden>
+  <form class="split tool" id="check-form">
+    <div class="panel">
+      <h1 id="check-title">Check a picture</h1>
+      <p>Hiding something leaves traces in the statistics of a picture. This looks for them, without any password.</p>
+    </div>
+    <div class="stage"><div class="inner">
+      <label class="drop"><input type="file" id="suspect" accept="image/jpeg,image/png" required aria-label="The picture to check"><span class="hint"><b>Drop a picture here,</b> paste it, or <u>choose a file</u><small class="browser-only">A PNG file. The full version also checks JPEG.</small></span></label>
+    </div></div>
+    <div class="panel">
+      <button class="main">Look for traces</button>
+      <p class="small samples">No picture at hand? Try <button type="button" class="plain" data-sample="clean">an innocent one</button> or <button type="button" class="plain" data-sample="secret">one with a secret</button>.</p>
+      <div class="answer" role="status"></div>
+    </div>
   </form>
-  <div class="answer" role="status"></div>
 </section>
 </main>
 
 <footer class="band">
   <p class="server-only"><b>This is a demo.</b> Everything you upload is deleted after a day. Please don't upload anything that is really secret, and tell people when their copies are marked. <a href="terms.html">Terms and privacy</a></p>
-  <p class="browser-only"><b>This page works without a server.</b> The program runs in your browser, and your pictures never leave it. Tell people when their copies are marked. <a href="terms.html">Terms and privacy</a></p>
+  <p class="browser-only"><b>This page works without a server.</b> The program runs in your browser, and your pictures never leave it. Once it is loaded, it even works without internet. Tell people when their copies are marked. <a href="terms.html">Terms and privacy</a></p>
   <p><a href="https://github.com/sashank3201/steganography">Source code and how it works</a><br><a class="server-only" href="/docs">API documentation</a></p>
 </footer>
-<p id="loading"></p>
 </body>
 </html>

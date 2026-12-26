@@ -44,6 +44,8 @@ def run(task: str, *values: Any) -> dict[str, Any]:
 def _tasks() -> dict[str, Callable[..., Any]]:
     return {
         "mark": mark,
+        "warm_up": warm_up,
+        "copies": copies_of,
         "pack": pack,
         "trace": trace_leak,
         "hide": hide,
@@ -66,6 +68,16 @@ def mark(picture: bytes, names: Sequence[str]) -> dict[str, Any]:
     return {"original": content, "key": key, "copies": copies}
 
 
+def warm_up(original: bytes) -> None:
+    """Find the features of an original now, so that the first leak is traced faster."""
+    _ = _open(bytes(original)).features
+
+
+def copies_of(original: bytes, key: bytes, numbers: Sequence[int]) -> list[bytes]:
+    """Make the copies of some people again. They are the same as the first time."""
+    return [_open(bytes(original)).copy(bytes(key), number) for number in numbers]
+
+
 def pack(names: Sequence[str], copies: Sequence[bytes]) -> bytes:
     """Put all copies into one ZIP file."""
     output = io.BytesIO()
@@ -85,9 +97,10 @@ def trace_leak(original: bytes, key: bytes, names: Sequence[str], leak: bytes) -
     return describe_trace(result, people)
 
 
-def hide(picture: bytes, message: str, password: str) -> bytes:
+def hide(picture: bytes, message: str, password: str) -> dict[str, bytes]:
+    """Return the picture with the message, and without it, to compare the two."""
     cover = _as_png(bytes(picture), COMFORTABLE_PIXELS)
-    return embed(cover, message.encode(), password, Mode.SECRET)
+    return {"before": cover, "after": embed(cover, message.encode(), password, Mode.SECRET)}
 
 
 def read(picture: bytes, password: str) -> bytes | str:

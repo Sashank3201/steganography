@@ -78,7 +78,11 @@ def page(
     browser: Browser, guest: StorageState, has_server: bool, problems: list[str]
 ) -> Iterator[Page]:
     """Open the page, and make sure that it neither causes complaints nor talks to others."""
-    context = browser.new_context(base_url=PAGE, storage_state=guest)
+    # Movements and keeping everything for later only cost time here. The tests of what a stranger
+    # sees and of the page without internet have them.
+    context = browser.new_context(
+        base_url=PAGE, storage_state=guest, reduced_motion="reduce", service_workers="block"
+    )
     page = context.new_page()
 
     def check(request: Request) -> None:

@@ -57,13 +57,19 @@ HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; "
         "style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; "
-        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     ),
     "Cross-Origin-Opener-Policy": "same-origin",
     "Permissions-Policy": "camera=(), geolocation=(), microphone=()",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
+
+# Lets visitors install the page like an app.
+ICON = '<link rel="icon" href="assets/icon.svg">'
+INSTALLABLE = """
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">"""
 
 # For the folder with the program. Its name changes with its content, so it never gets old.
 KEEP_FOREVER = {"Cache-Control": "public, max-age=31536000, immutable"}
@@ -94,6 +100,8 @@ def build(folder: Path, address: str) -> None:
     # Other websites only show the picture of a link if they get its full address.
     picture = "/assets/preview.jpg"
     replace(folder / "index.html", f'"{picture}"', f'"{address}{picture}"')
+    replace(folder / "index.html", ICON, ICON + INSTALLABLE)
+    shutil.copytree(HERE / "app", folder, dirs_exist_ok=True)
     shutil.copy(HERE / "api.js", folder)
 
     program = python_with_packages() | {"engine.zip": our_code()}
@@ -107,7 +115,19 @@ def build(folder: Path, address: str) -> None:
     replace(folder / "worker.js", 'FOLDER = "python"', f'FOLDER = "{name}"')
     size = sum(len(content) for file, content in program.items() if not file.endswith(".mjs"))
     replace(folder / "worker.js", "TOTAL = 0", f"TOTAL = {size}")
+    make_offline(folder)
     print(f"Built {folder}. A visitor loads {size / 1e6:.0f} MB the first time.")
+
+
+def make_offline(folder: Path) -> None:
+    """Tell the page which files it has to keep to work without internet."""
+    files = sorted(path for path in folder.rglob("*") if path.is_file())
+    names = ["/", *(f"/{path.relative_to(folder).as_posix()}" for path in files)]
+    everything = b"".join(path.read_bytes() for path in files)
+    shutil.copy(HERE / "offline.js", folder)
+    version = f"page-{hashlib.sha256(everything).hexdigest()[:12]}"
+    replace(folder / "offline.js", 'VERSION = "page"', f'VERSION = "{version}"')
+    replace(folder / "offline.js", "FILES = []", f"FILES = {json.dumps(names)}")
 
 
 def python_with_packages() -> dict[str, bytes]:
@@ -184,7 +204,13 @@ def vercel_settings() -> dict[str, object]:
 
 class _Handler(SimpleHTTPRequestHandler):
     def guess_type(self, path: str | PathLike[str]) -> str:
-        types = {".mjs": "text/javascript", ".wasm": "application/wasm", ".woff2": "font/woff2"}
+        types = {
+            ".mjs": "text/javascript",
+            ".wasm": "application/wasm",
+            ".webmanifest": "application/manifest+json",
+            ".webp": "image/webp",
+            ".woff2": "font/woff2",
+        }
         return types.get(Path(path).suffix) or super().guess_type(path)
 
     def end_headers(self) -> None:
