@@ -38,9 +38,13 @@ GitHub runs all of them on every push, together with Bandit, Semgrep, pip-audit 
 ## Good to know
 
 - **There are two versions of the page,** and only one file differs. `web/api.js` asks the server, and `standalone/api.js`
-  does the work itself. Both offer the same five functions, so the page cannot tell them apart. The browser version loads
+  does the work itself. Both offer the same six functions, so the page cannot tell them apart. The browser version loads
   [Pyodide](https://pyodide.org), which is Python for browsers, and runs the same engine as the workers.
 - **The page needs no restart.** Its files are read from `web/` directly, so a change is visible after a reload.
+- **Where to find what in `web/`:** `trace.js` tells the story of the five copies, and `tools.js` contains the other
+  tools. `darkroom.js` damages pictures and draws what glows, `lamp.js` moves the lamp, and `ui.js` has small helpers.
+- **The page has strict rules** about where scripts and styles may come from. If something does not appear, look into the
+  console of the browser first. Styles that are set by a script are allowed, `style="…"` in the HTML is not.
 - **"Too many requests"** after running the browser tests all day? `docker compose restart queue` forgets all limits.
 - **To change a table**, edit `service/db/models.py`, then run
   `uv run --extra service alembic revision --autogenerate -m "what changed"`. A test compares the two. The version

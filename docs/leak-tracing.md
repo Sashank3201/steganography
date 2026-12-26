@@ -40,6 +40,10 @@ Before a copy is handed out, it is saved as JPEG at quality 50 and traced. If th
    noisy, for example under a black bar.
 4. **Ask every recipient.** Multiply the evidence by a recipient's signs and add everything up. For the
    leaker, thousands of small numbers all point in the same direction. For everybody else, they cancel out.
+5. **Show where it was found.** The same numbers, added up for each part of the original, say how much of the leaker's
+   mark is left there. A part only counts if its evidence is at least twice what chance typically gives, so whatever was
+   cut off or blacked out stays at zero. The page uses this map to let the mark glow, and the API returns it as
+   `evidence`.
 
 ## Why nobody is blamed by accident
 

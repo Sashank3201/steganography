@@ -154,7 +154,7 @@ The [live demo](https://who-leaked.vercel.app) does everything in the visitor's 
 
 | Threat | Defence | How it was checked |
 | --- | --- | --- |
-| Somebody else sees the pictures, names, passwords or messages | They never leave the browser. It may only contact the page's own address, and only gets files from there | Tests in three browsers fail as soon as the page sends anything or contacts anybody else |
+| Somebody else sees the pictures, names, passwords or messages | They never leave the browser. It may only contact the page's own address, and only gets files from there | Tests in three browsers fail as soon as the page sends anything or contacts anybody else. Another one switches off the internet, and everything still works. You can do that, too |
 | A library with a back door, or one that was exchanged on the way | All of them are checked against their fingerprints while the page is built. After that, they come from the page's own address | An altered file stops the build |
 | Hostile pictures | The browser locks every page in, and the program has the same limits and checks as on the server. Whatever happens stays in the page of the visitor who chose the picture | Tests with damaged and huge files. The fuzzing above covers the same engine, but newer versions of its libraries |
 

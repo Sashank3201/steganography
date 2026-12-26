@@ -5,11 +5,12 @@ Built from scratch in Python, together with the detector that attacks it.
 
 [![Somebody leaks a page, crops, shrinks, compresses, turns and blackens it, and is still found](docs/images/demo.gif)](https://who-leaked.vercel.app)
 
-Five people get the same confidential page. Every copy carries an invisible mark of its own. One leaks, and the service
-finds out whose copy it was, even after all of this.
+Five people get the same confidential page. Every copy carries an invisible mark of its own. One leaks, and the program
+finds out whose copy it was, even after all of this. It also shows the evidence: the mark glows where it was found.
 
 **[Try it now: who-leaked.vercel.app](https://who-leaked.vercel.app)** · No sign-up, and your pictures never leave your
-browser. Or [start the complete system on your own computer](#quick-start).
+browser. After the first visit, it even works without internet. Or
+[start the complete system on your own computer](#quick-start).
 
 ## How it is built
 
@@ -129,5 +130,6 @@ workers on several machines.
 
 ## License
 
-[MIT](LICENSE): use it for whatever you like, as long as you keep the notice. The typeface of the web page, Hanken
-Grotesk, has [its own free license](web/assets/hanken-grotesk-LICENSE.txt).
+[MIT](LICENSE): use it for whatever you like, as long as you keep the notice. The typefaces of the web page have their own
+free licenses: [Hanken Grotesk](web/assets/hanken-grotesk-LICENSE.txt) and
+[League Gothic](web/assets/league-gothic-LICENSE.txt).

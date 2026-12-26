@@ -10,6 +10,7 @@ measured. Updated at the end of every phase.
 | 3. Detector and benchmarks | Find hidden messages, measure how visible they are | Done, 24 Dec 2026 | Passed |
 | 4. Backend and leak tracing | An API that finds out who leaked an image | Done, 24 Dec 2026 | Passed |
 | 5. Hardening and launch | Fuzzing, monitoring, web page, live demo | Done, 25 Dec 2026 | Passed |
+| After the plan: a better page | Show the invisible, and need no internet | Done, 26 Dec 2026 | |
 
 ---
 
@@ -573,3 +574,55 @@ memory for later.
 - Deleted data stays in encrypted backups for up to eight days.
 - The page is tested in Chrome, Firefox and the engine of Safari, but not on a real phone.
 - The server was rehearsed on an Ubuntu system in a container, not on a rented one. A real certificate could not be tried.
+
+---
+
+## After the plan: a better page
+
+The page worked, but it was plain, and it hid the most interesting thing: the mark itself. This was a complete redesign
+with one idea: **an ultraviolet lamp.** By day, all copies look the same. Under the lamp, their real marks glow.
+
+### What is new
+
+| Part | What it does |
+| --- | --- |
+| `web/lamp.js` | A round window that follows the pointer and shows the page at night, a little enlarged |
+| `web/darkroom.js` | Draws what glows: the difference between a copy and its original, or every pixel that a hidden message changed |
+| `Trace.evidence` in the engine | Where in the original the mark was found, as a coarse grid. The API returns it as well |
+| Real leaks | Save a copy, do to it whatever you like, and drop or paste the result. A screenshot is enough |
+| Smaller things | Three usual ways of leaking with one click, black and white, undo, blacking out with a finger, samples for the detector |
+| `standalone/offline.js`, `standalone/app/` | After the first visit, the page works without internet and can be installed like an app |
+
+### Decisions, and why
+
+- **Everything that glows is real.** It would have been easy to paint a pretty pattern. But this is a program about
+  evidence, so the lamp shows the actual change of every pixel, and the result shows the actual map from the engine.
+- **A place only glows if its evidence is clearly above chance.** Otherwise, blacked out parts would sparkle at random.
+- **Yellow always means the same:** the marker that points at the leaker. By day it is the whole desk, and at night only
+  what was marked shines in it.
+- **Working without internet is the best proof of privacy.** Whoever does not believe that nothing is uploaded can
+  switch it off and try.
+- **The copies are made while the visitor still reads.** Handing them out used to take 2.3 seconds, now 0.4.
+
+### Problems found, and how they were solved
+
+| Problem | How it was found | Solution |
+| --- | --- | --- |
+| The browser painted the night again for every movement of the lamp, which would empty the battery of a phone | Recording a video of the page | Now it only moves two finished pictures against each other, which costs nearly nothing |
+| The first answer took 9.4 seconds and the second only 2.9 | Measuring both | The page was still drawing glowing pictures for the first screen, which nobody saw anymore |
+| Without animations, a change of a slider took more than six seconds | The tests, because they switch animations off | The browser waits until it has nothing else to do before it compresses a picture. Another way does it at once |
+| "Start over" could not be clicked | A test that missed the button | When the mouse touched it, it became smaller and jumped away |
+| The stamp of the last leaker stayed on the page | Looking at a screenshot that seemed to fail for another reason | It is taken away before anything is drawn |
+| The sample for the detector gave a false alarm | Measuring it before offering it to visitors | It is a drawing, and the detector for JPEG files was trained on photos. As a PNG file, it gets 15%, and with a secret 99.9% |
+| Older iPhones would have shown the page without colours | Reading which browsers know the function that picks them | Plain variables instead |
+
+### Measured
+
+- **The lamp** moves at 60 pictures per second, and the page never stands still for longer than 0.05 seconds.
+- **A screenshot** of the page is enough, even if the page is only 340 pixels wide in it. The evidence is then still ten
+  times stronger than necessary.
+- **The three usual ways:** sent through a chat app, 34% of the mark is left, after scanning 55%, and after "Wreck it" 12%.
+  All of them are enough.
+- **Accessibility:** the automatic audit (axe) finds no problem on any of the seven screens, in light and dark.
+- **Tests:** 712, of which 33 use the page in a real browser. The version without a server runs in Chrome, Firefox and
+  the engine of Safari on every push.
