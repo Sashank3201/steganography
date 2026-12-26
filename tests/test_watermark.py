@@ -164,6 +164,47 @@ def test_a_page_of_text_can_be_traced(kind: str) -> None:
     assert leaker(original, recompress(60)(jpeg_bytes(opened(copy)))) == [LEAKER]
 
 
+def test_the_evidence_shows_which_part_of_the_original_leaked() -> None:
+    copy = opened(PNG.copy(KEY, LEAKER))
+    width, height = copy.size
+    ImageDraw.Draw(copy).rectangle((0, 0, width // 2, height), fill="black")
+
+    evidence = trace(PNG, recompress(80)(png_bytes(copy)), KEY, RECIPIENTS).evidence
+
+    assert evidence.min() >= 0
+    assert evidence.max() <= 1
+    columns = evidence.shape[1]
+    assert evidence[:, : columns // 2 - 1].mean() < 0.01
+    assert evidence[:, columns // 2 + 1 :].mean() > 0.5
+
+
+def test_the_evidence_of_several_leakers_adds_up() -> None:
+    leak = png_bytes(
+        Image.blend(opened(PNG.copy(KEY, LEAKER)), opened(PNG.copy(KEY, RECIPIENTS[0])), 0.5)
+    )
+
+    result = trace(PNG, leak, KEY, RECIPIENTS)
+
+    assert {match.mark_id for match in result.matches} == {LEAKER, RECIPIENTS[0]}
+    assert result.evidence.mean() > 0.5
+
+
+def test_without_a_match_there_is_no_evidence() -> None:
+    result = trace(PNG, PNG.data, KEY, RECIPIENTS)
+
+    assert result.matches == []
+    assert result.evidence.max() == 0
+
+
+@pytest.mark.parametrize(
+    ("size", "shape"), [((640, 320), (12, 24)), ((320, 640), (24, 12)), ((96, 64), (8, 12))]
+)
+def test_the_evidence_is_a_coarse_grid(size: tuple[int, int], shape: tuple[int, int]) -> None:
+    original = Original(png_bytes(landscape(*size)))
+
+    assert trace(original, original.data, KEY, RECIPIENTS).evidence.shape == shape
+
+
 def test_a_page_is_found_even_if_it_is_a_small_part_of_a_large_screenshot() -> None:
     """If the whole screen was made too small before looking at it, the page would get lost."""
     original = Original(jpeg_bytes(page(20)))

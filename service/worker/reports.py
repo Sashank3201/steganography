@@ -44,6 +44,8 @@ def describe_trace(result: Trace, people: Mapping[int, Person]) -> dict[str, Any
         "runner_up_score": _share(others[0].strength) if others else None,
         "false_match_probability": None if risk is None else max(risk, SMALLEST_PROBABILITY),
         "visible": _share(result.visible),
+        # Rows of a coarse grid over the original, so that a page can show where the mark was found.
+        "evidence": [[_share(place) for place in row] for row in result.evidence.tolist()],
         "scores": [
             {"recipient": people[score.mark_id].label, "score": _share(score.strength)}
             for score in result.scores

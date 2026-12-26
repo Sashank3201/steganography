@@ -19,6 +19,7 @@ MAX_FALSE_MATCH = 1e-6
 
 _LEAST_PSNR = 40.0
 _CHECK_QUALITY = 50
+_PLACES = 24  # Along the longer side. Smaller places hold too little of a mark to say anything.
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,9 @@ class Trace:
     """All recipients, the best fit first."""
     visible: float
     """How much of the original the leak shows, from 0 to 1."""
+    evidence: NDArray[np.float32]
+    """Where the marks of the matches were found: a coarse grid over the original. Each place says
+    how much of them is left there, from 0 to 1."""
 
     @property
     def matches(self) -> list[Score]:
@@ -77,7 +81,8 @@ def check_copy(original: Original, copy: bytes, key: bytes, mark_id: int) -> Non
 
 
 def _score(original: Original, overlay: Overlay, key: bytes, mark_ids: Sequence[int]) -> Trace:
-    evidence, untouched = _evidence(original, overlay)
+    evidence, expected = _evidence(original, overlay)
+    untouched = float(np.sum(expected, dtype=np.float64))
     # Whatever the leak looks like, an innocent recipient's signs are independent coin tosses. So
     # the sum of evidence times signs is a random walk with this typical distance from zero, and
     # by Hoeffding's inequality, it goes t times as far with a probability below exp(-t^2 / 2).
@@ -91,13 +96,37 @@ def _score(original: Original, overlay: Overlay, key: bytes, mark_ids: Sequence[
             Score(mark_id, fit / untouched if untouched else 0.0, sigmas, float(min(chance, 1)))
         )
     scores.sort(key=lambda score: score.sigmas, reverse=True)
-    return Trace(scores, float(overlay.covered.mean()) if overlay.covered.size else 0.0)
+    signs = [original.signs(key, score.mark_id) for score in scores if score.is_match]
+    visible = float(overlay.covered.mean()) if overlay.covered.size else 0.0
+    return Trace(scores, visible, _by_place(evidence, expected, signs))
 
 
-def _evidence(original: Original, overlay: Overlay) -> tuple[NDArray[np.float32], float]:
+def _by_place(
+    evidence: NDArray[np.float32], expected: NDArray[np.float32], signs: list[NDArray[np.int8]]
+) -> NDArray[np.float32]:
+    """Add up the blocks of each place, and compare the sum with the one of an untouched copy."""
+    rows, columns = expected.shape
+    shrink = min(1.0, _PLACES / max(rows, columns, 1))
+    size = (max(1, round(columns * shrink)), max(1, round(rows * shrink)))
+    if not signs:
+        return np.zeros(size[::-1], dtype=np.float32)
+    fits = np.sum(evidence * np.sum(signs, axis=0), axis=2)
+    spread = np.sum(evidence**2, axis=2) * len(signs)
+    fit, full, variance = (
+        cv2.resize(values.astype(np.float32), size, interpolation=cv2.INTER_AREA)
+        for values in (fits, expected, spread)
+    )
+    # Only what is clearly more than chance counts, twice its typical distance from zero.
+    chance = 2 * np.sqrt(variance * size[0] * size[1] / expected.size)
+    return np.asarray(np.clip((fit - chance) / np.maximum(full, 1e-6), 0, 1), dtype=np.float32)
+
+
+def _evidence(
+    original: Original, overlay: Overlay
+) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
     """Return how much every frequency of every block speaks for a plus rather than a minus.
 
-    Also return what this adds up to for the signs of an untouched copy.
+    Also return what this adds up to in each block, for the signs of an untouched copy.
     """
     covered = overlay.covered.astype(np.float32)[:, :, None]
     before, after = original.frequencies * covered, overlay.frequencies * covered
@@ -110,5 +139,4 @@ def _evidence(original: Original, overlay: Overlay) -> tuple[NDArray[np.float32]
         nearby = cv2.blur(covered, (3, 3), borderType=cv2.BORDER_CONSTANT)
         noise = cv2.blur(noise, (3, 3), borderType=cv2.BORDER_CONSTANT) / np.maximum(nearby, 0.1)
     weight = original.expected * gain / np.maximum(noise, 1)[:, :, None]
-    untouched = np.sum(weight * original.expected * gain * covered, dtype=np.float64)
-    return difference * weight, float(untouched)
+    return difference * weight, np.sum(weight * original.expected * gain * covered, axis=2)
