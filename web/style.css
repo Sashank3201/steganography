@@ -255,8 +255,8 @@ nav a[aria-current] { box-shadow: inset 0 -4px 0 currentColor; }
 /* The leak itself lies on the page, like a photo. */
 .photo {
   position: absolute;
-  left: -5%;
-  bottom: -3%;
+  left: -4%;
+  bottom: 3.5%;
   width: 34%;
   padding: 6px 6px 0;
   background: #fff;
