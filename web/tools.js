@@ -1,7 +1,7 @@
 /** Hide a message in a picture, read it again, and look for traces of one. */
 
 import { checkPicture, hideMessage, readMessage } from "./api.js";
-import { decoded, show, underLamp } from "./darkroom.js";
+import { asFile, decoded, show, underLamp } from "./darkroom.js";
 import { lamp } from "./lamp.js";
 import { $, all, busy, choose, element, ENDINGS, saveAs } from "./ui.js";
 
@@ -14,7 +14,7 @@ function tool(name, note, work) {
 }
 
 const samplePhoto = async () => (await fetch("assets/sample-photo.jpg")).blob();
-const asFile = (blob, name) => new File([blob], name + ENDINGS[blob.type], { type: blob.type });
+const named = (blob, name) => new File([blob], name + ENDINGS[blob.type], { type: blob.type });
 
 // Hide
 
@@ -43,7 +43,7 @@ tool("hide", "Hiding the message …", async () => {
   result.hidden = false;
 
   const readBack = () => {
-    choose($("#stego"), asFile(picture, "picture"));
+    choose($("#stego"), named(picture, "picture"));
     location.hash = "read";
     $("#password").focus();
   };
@@ -103,7 +103,7 @@ for (const button of all("#check [data-sample]")) {
     await busy($("#check .answer"), buttons, note, async () => {
       const photo = await asPng(await samplePhoto());
       const picture = isSecret ? await withSecret(photo) : photo;
-      choose($("#suspect"), asFile(picture, isSecret ? "with a secret" : "innocent"));
+      choose($("#suspect"), named(picture, isSecret ? "with a secret" : "innocent"));
     });
     if ($("#suspect").files[0]) $("#check-form").requestSubmit();
   });
@@ -113,7 +113,7 @@ for (const button of all("#check [data-sample]")) {
 async function asPng(photo) {
   const canvas = element("canvas");
   show(canvas, await decoded(photo));
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  return asFile(canvas, "image/png");
 }
 
 /** Hide random letters, enough of them for a detector to notice. */

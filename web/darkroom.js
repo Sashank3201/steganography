@@ -54,8 +54,15 @@ export function develop(page, { boxes = [], turn = 0, crop = 0, size = 1, grey =
   return { canvas, toPage };
 }
 
-export const asJpeg = (canvas, quality) =>
-  new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+/**
+ * Turn a canvas into a file, right away.
+ *
+ * The usual way, toBlob, waits until the browser has nothing else to do. That can take seconds.
+ */
+export function asFile(canvas, type, quality) {
+  const [, data] = canvas.toDataURL(type, quality).split(",");
+  return new Blob([Uint8Array.from(atob(data), (character) => character.charCodeAt(0))], { type });
+}
 
 /**
  * Show a picture under the lamp: dark, but everything that differs from the original glows.

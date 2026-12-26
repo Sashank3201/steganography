@@ -1,7 +1,7 @@
 /** Hand out copies, leak one, and find out whose it was. First with a sample, then with your own. */
 
 import { markCopies, picturesOf, traceLeak } from "./api.js";
-import { asJpeg, blend, decoded, develop, show, underLamp } from "./darkroom.js";
+import { asFile, blend, decoded, develop, show, underLamp } from "./darkroom.js";
 import { lamp } from "./lamp.js";
 import { $, all, busy, element, saveAs, saver, smoothly } from "./ui.js";
 
@@ -114,12 +114,16 @@ let outdated = false;
 /** Show what the leak looks like. If things change faster than they can be drawn, skip some. */
 function redraw() {
   outdated = true;
+  sheet.setAttribute("aria-busy", "true");
   drawing ??= (async () => {
     while (outdated) {
       outdated = false;
       await draw();
     }
-  })().finally(() => (drawing = null));
+  })().finally(() => {
+    drawing = null;
+    sheet.setAttribute("aria-busy", "false");
+  });
   return drawing;
 }
 
@@ -139,7 +143,7 @@ async function draw() {
   const share = (name) => $(`#${name}`).value / 100;
   const settings = { boxes: demo.boxes, turn: +$("#turn").value, crop: share("crop"), size: share("size") };
   const result = develop(page, { ...settings, grey: $("#grey").checked });
-  demo.leak = await asJpeg(result.canvas, share("quality"));
+  demo.leak = asFile(result.canvas, "image/jpeg", share("quality"));
   demo.toPage = result.toPage;
   show($("#picture"), await decoded(demo.leak)); // Not the canvas, but what is really left of it.
   show($("#night"), develop(await nightOf(people, page), { ...settings, ground: "rgb(13 14 40)" }).canvas);
@@ -222,7 +226,7 @@ $("#leak").addEventListener("submit", (event) => {
 });
 
 $("#save-copy").addEventListener("click", () =>
-  pageOf(chosen()).toBlob((blob) => saveAs(blob, "Project Lighthouse"), "image/png"),
+  saveAs(asFile(pageOf(chosen()), "image/png"), "Project Lighthouse"),
 );
 
 $("#real").addEventListener("change", ({ target }) => {

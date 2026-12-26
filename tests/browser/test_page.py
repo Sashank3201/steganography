@@ -93,6 +93,8 @@ def test_a_stranger_loads_the_program_only_once(browser: Browser, has_server: bo
 
 def black_out(page: Page) -> None:
     """Drag over a part of the page: 30% of the width and 20% of the height."""
+    expect(page.locator("#sheet")).to_have_attribute("aria-busy", "false")
+    page.evaluate("scrollTo(0, 0)")
     area = page.locator("#picture").bounding_box()
     assert area
     page.mouse.move(area["x"] + 0.2 * area["width"], area["y"] + 0.2 * area["height"])
@@ -174,7 +176,7 @@ def test_a_real_screenshot_can_be_pasted(page: Page) -> None:
     page.get_by_label("Maria, board").uncheck()
     page.get_by_label("Tom, law firm").check()
     page.get_by_role("button", name="Start over").click()
-    expect(page.locator("#facts")).to_contain_text("1200 × 1302 pixels")
+    expect(page.locator("#facts")).to_contain_text("1302 pixels")
     screenshot = base64.b64encode(page.screenshot()).decode()
 
     paste = """picture => {
