@@ -19,7 +19,11 @@ MAX_FALSE_MATCH = 1e-6
 
 _LEAST_PSNR = 40.0
 _CHECK_QUALITY = 50
-_PLACES = 24  # Along the longer side. Smaller places hold too little of a mark to say anything.
+
+# How many places the evidence tells apart along the longer side, and how many blocks each of them
+# has in each direction at least. Smaller ones hold too little of a mark to say anything.
+_PLACES = 24
+_LEAST_BLOCKS = 4
 
 
 @dataclass(frozen=True)
@@ -106,7 +110,7 @@ def _by_place(
 ) -> NDArray[np.float32]:
     """Add up the blocks of each place, and compare the sum with the one of an untouched copy."""
     rows, columns = expected.shape
-    shrink = min(1.0, _PLACES / max(rows, columns, 1))
+    shrink = min(1 / _LEAST_BLOCKS, _PLACES / max(rows, columns, 1))
     size = (max(1, round(columns * shrink)), max(1, round(rows * shrink)))
     if not signs:
         return np.zeros(size[::-1], dtype=np.float32)

@@ -197,7 +197,8 @@ def test_without_a_match_there_is_no_evidence() -> None:
 
 
 @pytest.mark.parametrize(
-    ("size", "shape"), [((640, 320), (12, 24)), ((320, 640), (24, 12)), ((96, 64), (8, 12))]
+    ("size", "shape"),
+    [((1600, 800), (12, 24)), ((640, 320), (10, 20)), ((320, 640), (20, 10)), ((96, 64), (2, 3))],
 )
 def test_the_evidence_is_a_coarse_grid(size: tuple[int, int], shape: tuple[int, int]) -> None:
     original = Original(png_bytes(landscape(*size)))

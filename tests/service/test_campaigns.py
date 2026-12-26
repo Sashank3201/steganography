@@ -70,6 +70,7 @@ def test_a_leak_is_traced_to_the_right_recipient(alice: TestClient) -> None:
         assert result["scores"][0] == {"recipient": label, "score": result["best_match"]["score"]}
         assert 0 < result["false_match_probability"] <= 1e-6
         assert result["visible"] == pytest.approx(0.7, abs=0.1)
+        assert max(map(max, result["evidence"])) > 0.3
         assert result["summary"] == f"This was made from the copy of {label}."
 
 
@@ -171,6 +172,7 @@ def test_pictures_without_a_mark_blame_nobody(alice: TestClient) -> None:
         assert result["summary"] == "No reliable match."
         assert result["best_match"] is None
         assert result["false_match_probability"] is None
+        assert max(map(max, result["evidence"])) == 0
 
 
 def test_blended_copies_name_everybody_involved(alice: TestClient) -> None:

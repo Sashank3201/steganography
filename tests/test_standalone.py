@@ -38,7 +38,7 @@ def in_the_browser(program: Path, story: str) -> str:
 SETUP = """
 import io, json
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageChops
 from standalone.in_browser import run
 
 photo = Path("photo.jpg").read_bytes()
@@ -75,6 +75,24 @@ print(json.dumps([found["best_match"]["recipient"], found["summary"], nobody["be
     assert result == '["Maria", "This was made from the copy of Maria.", null]'
 
 
+def test_the_page_can_show_where_the_mark_was_found(program: Path) -> None:
+    result = in_the_browser(
+        program,
+        """
+made = run("mark", photo, names)["result"]
+original, key = made["original"], made["key"]
+run("warm_up", original)
+assert run("copies", original, key, [2, 0])["result"] == [made["copies"][2], made["copies"][0]]
+found = run("trace", original, key, names, as_leak(made["copies"][1]))["result"]
+nobody = run("trace", original, key, names, as_leak(photo))["result"]
+for evidence in found["evidence"], nobody["evidence"]:
+    print(len(evidence), len(evidence[0]), max(map(max, evidence)) > 0.2)
+""",
+    )
+
+    assert result.splitlines() == ["15 20 True", "15 20 False"]
+
+
 def test_the_archive_has_a_harmless_name_for_everybody(program: Path) -> None:
     result = in_the_browser(
         program,
@@ -95,8 +113,11 @@ def test_messages_and_checks_work_with_png(program: Path) -> None:
         program,
         """
 password = "correct horse battery"
-hidden = run("hide", photo, "Meet me at nine. ✓", password)["result"]
-assert Image.open(io.BytesIO(hidden)).format == "PNG"
+pictures = run("hide", photo, "Meet me at nine. ✓", password)["result"]
+hidden = pictures["after"]
+before, after = (Image.open(io.BytesIO(pictures[name])) for name in ("before", "after"))
+assert (before.format, before.size) == (after.format, after.size) == ("PNG", (640, 480))
+assert max(high for _, high in ImageChops.difference(before, after).getextrema()) == 1
 print(run("read", hidden, password)["result"].encode())
 print(run("read", hidden, "something else")["problem"])
 print(0 <= run("check", hidden)["result"]["suspicion"] <= 1)

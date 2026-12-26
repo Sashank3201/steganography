@@ -177,7 +177,8 @@ def test_a_real_screenshot_can_be_pasted(page: Page) -> None:
     page.get_by_label("Tom, law firm").check()
     page.get_by_role("button", name="Start over").click()
     expect(page.locator("#facts")).to_contain_text("1302 pixels")
-    screenshot = base64.b64encode(page.screenshot()).decode()
+    # Without this option, the tool adds a style of its own, which the rules of the page forbid.
+    screenshot = base64.b64encode(page.screenshot(caret="initial")).decode()
 
     paste = """picture => {
         const bytes = Uint8Array.from(atob(picture), (character) => character.charCodeAt(0));
