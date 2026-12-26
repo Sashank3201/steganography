@@ -15,9 +15,10 @@ const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
  * Put a lamp over a place, and let it follow the pointer.
  *
  * When nobody moves it, it rests over a part of something, given in shares of its width and height,
- * or it is switched off. With wander, it moves around on its own until somebody takes it.
+ * or it is switched off. With wander, it moves around on its own until somebody takes it. It never
+ * goes to what it should avoid, such as a text that somebody wants to read.
  */
-export function lamp(place, night, { over = place, rest = [0.5, 0.5], wander = false } = {}) {
+export function lamp(place, night, { over = place, avoid = null, rest = [0.5, 0.5], wander = false } = {}) {
   const lens = document.createElement("div");
   lens.className = "lens";
   lens.ariaHidden = "true";
@@ -67,7 +68,8 @@ export function lamp(place, night, { over = place, rest = [0.5, 0.5], wander = f
 
   place.addEventListener("pointermove", (event) => {
     const { left, top } = place.getBoundingClientRect();
-    goal = [event.clientX - left, event.clientY - top];
+    const isAllowed = !avoid?.contains(event.target);
+    goal = isAllowed ? [event.clientX - left, event.clientY - top] : null;
     stopsAt = 0;
     next();
   });

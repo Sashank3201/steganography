@@ -28,7 +28,7 @@ night.classList.add("night");
 night.inert = true;
 for (const copied of all("[id], [role]", night)) ["id", "role"].forEach((name) => copied.removeAttribute(name));
 for (const page of all("img", night)) page.src = "assets/under-the-lamp.webp";
-lamp(poster, night, { over: $(".fan", poster), rest: [0.48, 0.52], wander: true });
+lamp(poster, night, { over: $(".fan", poster), avoid: $(".lead", poster), rest: [0.48, 0.52], wander: true });
 lamp(sheet, $("#night"), { rest: null });
 sheet.append(element("span", { className: "beam" }));
 

@@ -448,7 +448,7 @@ footer :focus-visible { outline-color: #fff; }
   /* The page stays in sight while you damage it. */
   #desk .stage { order: -1; }
   [data-step="choose"] .stage { position: sticky; z-index: 2; top: 0; }
-  [data-step="choose"] .sheet > canvas { max-height: 38svh; }
+  [data-step="choose"] .sheet > canvas { max-height: 33svh; }
   .dots { grid-template-columns: repeat(20, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
